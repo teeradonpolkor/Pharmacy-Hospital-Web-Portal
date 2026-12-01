@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   CalendarDays,
@@ -23,6 +23,7 @@ import {
   Flag,
   FileSpreadsheet,
   ClipboardList,
+  FileDown,
 } from 'lucide-react';
 import {
   RosterStaff,
@@ -47,8 +48,11 @@ import {
   formatDateKey,
   THAI_HOLIDAY_CATEGORY_LABELS,
 } from '../data/thaiHolidays';
-import { exportAdminRosterToExcel } from '../utils/rosterExport';
-import { cleanPrintElement } from '../utils/cleanPrint';
+import {
+  exportAdminRosterToExcel,
+  exportSignInSheetToPdf,
+  exportOfficialRosterToPdf,
+} from '../utils/rosterExport';
 
 interface AdminRosterModalProps {
   isOpen: boolean;
@@ -91,12 +95,11 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
   const [draftRoster, setDraftRoster] = useState<RosterAdminMonth | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string>('');
   const [showOfficialPrintPreview, setShowOfficialPrintPreview] = useState<boolean>(false);
   const [showSignInSheetPreview, setShowSignInSheetPreview] = useState<boolean>(false);
-  const [signInMaxRowsPerPage, setSignInMaxRowsPerPage] = useState<number>(22);
-  const signInPrintRef = useRef<HTMLDivElement | null>(null);
-  const officialPrintRef = useRef<HTMLDivElement | null>(null);
+  const [signInMaxRowsPerPage, setSignInMaxRowsPerPage] = useState<number>(28);
 
   // Thai holiday checker & custom holiday form state
   const [showHolidayPanel, setShowHolidayPanel] = useState<boolean>(false);
@@ -492,6 +495,28 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
     }
   };
 
+  const handleDownloadSignInPdf = async () => {
+    if (!draftRoster || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportSignInSheetToPdf(draftRoster, signInPages);
+      showToast('ดาวน์โหลดไฟล์ PDF ใบรับรองเวรเรียบร้อยแล้ว (ไม่ติดโลโก้)');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleDownloadOfficialPdf = async () => {
+    if (!draftRoster || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportOfficialRosterToPdf(draftRoster, configForm);
+      showToast('ดาวน์โหลดไฟล์ PDF ตารางเวรราชการเรียบร้อยแล้ว (ไม่ติดโลโก้)');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   // Build chronological sign-in sheet rows from the current monthly schedule
   const signInSheetRows = useMemo(() => {
     if (!draftRoster) return [];
@@ -544,30 +569,28 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
     return result;
   }, [draftRoster, daysInSelectedMonth]);
 
-  // Split sign-in rows into balanced A4 Portrait pages so Head signatory appears on EVERY page
+  // Split sign-in rows strictly by signInMaxRowsPerPage so selecting 24/26/28/30 rows actually puts that many rows on Page 1
   const signInPages = useMemo(() => {
     if (signInSheetRows.length === 0) return [[]];
-    const pageCount = Math.max(1, Math.ceil(signInSheetRows.length / signInMaxRowsPerPage));
-    const balancedPerPage = Math.ceil(signInSheetRows.length / pageCount);
     const pages: Array<typeof signInSheetRows> = [];
-    for (let i = 0; i < signInSheetRows.length; i += balancedPerPage) {
-      pages.push(signInSheetRows.slice(i, i + balancedPerPage));
+    for (let i = 0; i < signInSheetRows.length; i += signInMaxRowsPerPage) {
+      pages.push(signInSheetRows.slice(i, i + signInMaxRowsPerPage));
     }
     return pages;
   }, [signInSheetRows, signInMaxRowsPerPage]);
 
-  // Sign-In Sheet (ใบรองเวร) A4 Portrait Print Preview Overlay (matches IMG_3147_e95ed65f.jpeg)
+  // Sign-In Sheet (ใบรับรองเวร) A4 Portrait Print Preview Overlay (matches IMG_3147_e95ed65f.jpeg)
   if (showSignInSheetPreview && draftRoster) {
     const buddhistYear = draftRoster.yearAD + 543;
     const monthName = THAI_MONTHS[draftRoster.month - 1];
 
     return (
       <div className="print-reset-container fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex flex-col overflow-auto p-4 sm:p-8">
-        {/* Switch browser @page orientation to A4 Portrait while this preview is open */}
-        <style>{`@media print { @page { size: A4 portrait; margin: 9mm 11mm; } }`}</style>
+        {/* Switch browser @page orientation to A4 Portrait with extra bottom margin so host badges never overlap content */}
+        <style>{`@media print { @page { size: A4 portrait; margin: 9mm 11mm 17mm 11mm; } }`}</style>
 
         {/* Non-print toolbar */}
-        <div className="no-print max-w-[900px] w-full mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-lg">
+        <div className="no-print max-w-[980px] w-full mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-lg">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setShowSignInSheetPreview(false)}
@@ -578,23 +601,23 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             </button>
             <div>
               <h3 className="text-sm font-bold text-[#1E223D]">
-                ตัวอย่างแบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรองเวร) · {signInPages.length} แผ่น
+                ตัวอย่างแบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรับรองเวร) · {signInPages.length} แผ่น
               </h3>
               <p className="text-[11px] text-[#4B5277]">
-                ฟอนต์ TH SarabunPSK ขนาด 14 · มีช่องลงชื่อหัวหน้ากลุ่มงานฯ ครบทุกแผ่น (กระดาษ A4 แนวตั้ง)
+                ฟอนต์ TH SarabunPSK ขนาด 14 · มีช่องลงชื่อหัวหน้ากลุ่มงานฯ ครบทุกแผ่น (แนะนำกดดาวน์โหลด PDF เพื่อไม่ให้ติดโลโก้)
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs font-medium text-[#1E223D] bg-[#F4EFE6] px-3 py-2 rounded-xl border border-[#1E223D]/10">
-              <span>แถวสูงสุด/แผ่น:</span>
+              <span>จำนวนแถว/แผ่น:</span>
               <select
                 value={signInMaxRowsPerPage}
                 onChange={(e) => setSignInMaxRowsPerPage(Number(e.target.value))}
                 className="bg-transparent font-bold text-[#1E223D] outline-none cursor-pointer"
               >
-                {[18, 20, 22, 24, 26].map((n) => (
+                {[20, 22, 24, 26, 28, 30, 32].map((n) => (
                   <option key={n} value={n}>
                     {n} แถว
                   </option>
@@ -603,23 +626,27 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             </label>
 
             <button
-              onClick={() =>
-                cleanPrintElement(signInPrintRef.current, {
-                  pageSize: 'A4 portrait',
-                  margin: '9mm 11mm',
-                  title: `แบบลงเวลาปฏิบัติงานนอกเวลาราชการ-${monthName}-${buddhistYear}`,
-                })
-              }
-              className="px-5 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+              onClick={handleDownloadSignInPdf}
+              disabled={isExportingPdf}
+              className="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+              title="ส่งออกเป็นไฟล์ PDF ขนาด A4 แนวตั้งโดยตรง ไม่ติดโลโก้หรือส่วนเกินของเว็บ"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>{isExportingPdf ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลด PDF (ไม่ติดโลโก้)'}</span>
+            </button>
+
+            <button
+              onClick={() => window.print()}
+              className="px-4 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
             >
               <Printer className="w-4 h-4" />
-              <span>พิมพ์ใบรองเวร (A4 แนวตั้ง)</span>
+              <span>สั่งพิมพ์ (A4 แนวตั้ง)</span>
             </button>
           </div>
         </div>
 
         {/* Printable A4 Portrait Sign-In Form Pages (Head signatory on EVERY sheet) */}
-        <div ref={signInPrintRef} className="space-y-6 print:space-y-0">
+        <div className="space-y-6 print:space-y-0">
           {signInPages.map((pageRows, pageIdx) => (
             <div
               key={pageIdx}
@@ -677,17 +704,17 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                 <tbody>
                   {pageRows.map((item) => (
                     <tr key={item.key}>
-                      <td className="border border-black px-1 py-[2px] text-center align-middle whitespace-nowrap tabular-nums leading-tight">
+                      <td className="border border-black px-1 py-[1px] text-center align-middle whitespace-nowrap tabular-nums leading-[1.2]">
                         {item.dateStr}
                       </td>
-                      <td className="border border-black px-1 py-[2px] text-center align-middle whitespace-nowrap tabular-nums leading-tight">
+                      <td className="border border-black px-1 py-[1px] text-center align-middle whitespace-nowrap tabular-nums leading-[1.2]">
                         {item.timeRange}
                       </td>
-                      <td className="border border-black px-1.5 py-[2px] text-left align-middle break-words leading-tight">
+                      <td className="border border-black px-1.5 py-[1px] text-left align-middle break-words leading-[1.2]">
                         {item.staffName}
                       </td>
-                      <td className="border border-black px-1 py-[2px] leading-tight">&nbsp;</td>
-                      <td className="border border-black px-1 py-[2px] leading-tight">&nbsp;</td>
+                      <td className="border border-black px-1 py-[1px] leading-[1.2]">&nbsp;</td>
+                      <td className="border border-black px-1 py-[1px] leading-[1.2]">&nbsp;</td>
                     </tr>
                   ))}
                 </tbody>
@@ -695,7 +722,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
 
               {/* Bottom-Right Official Signatory Block on EVERY sheet */}
               <div
-                className="mt-5 flex justify-end"
+                className="mt-4 flex justify-end"
                 style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
               >
                 <div className="text-center min-w-[260px] leading-tight">
@@ -749,26 +776,27 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             </button>
 
             <button
-              onClick={() =>
-                cleanPrintElement(officialPrintRef.current, {
-                  pageSize: 'A4 landscape',
-                  margin: '7mm',
-                  title: `${draftRoster.title} ประจำเดือน ${formatThaiMonthYear(draftRoster.yearAD, draftRoster.month)}`,
-                })
-              }
+              onClick={handleDownloadOfficialPdf}
+              disabled={isExportingPdf}
+              className="px-4 py-2.5 rounded-xl bg-[#1E223D] hover:bg-[#2A3159] disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+              title="ส่งออกเป็นไฟล์ PDF ขนาด A4 แนวนอนโดยตรง ไม่ติดโลโก้หรือส่วนเกินของเว็บ"
+            >
+              <FileDown className="w-4 h-4 text-[#E6D5B7]" />
+              <span>{isExportingPdf ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลด PDF (ไม่ติดโลโก้)'}</span>
+            </button>
+
+            <button
+              onClick={() => window.print()}
               className="px-5 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
             >
               <Printer className="w-4 h-4" />
-              <span>สั่งพิมพ์ / บันทึกเป็น PDF</span>
+              <span>สั่งพิมพ์เอกสารราชการ</span>
             </button>
           </div>
         </div>
 
         {/* Printable Official Document */}
-        <div
-          ref={officialPrintRef}
-          className="printable-roster max-w-[1200px] w-full mx-auto bg-white text-black p-5 sm:p-8 rounded-xl shadow-2xl border border-slate-300"
-        >
+        <div className="printable-roster max-w-[1200px] w-full mx-auto bg-white text-black p-5 sm:p-8 rounded-xl shadow-2xl border border-slate-300">
           <div className="text-center font-bold text-xs sm:text-sm mb-3">
             {draftRoster.title} ประจำเดือน {formatThaiMonthYear(draftRoster.yearAD, draftRoster.month)}
           </div>
@@ -1178,10 +1206,10 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                       <button
                         onClick={() => setShowSignInSheetPreview(true)}
                         className="px-3.5 py-2 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
-                        title="พิมพ์แบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรองเวร) ดึงชื่อและเวลาอัตโนมัติ"
+                        title="พิมพ์แบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรับรองเวร) ดึงชื่อและเวลาอัตโนมัติ"
                       >
                         <ClipboardList className="w-3.5 h-3.5" />
-                        <span>พิมพ์ใบรองเวร</span>
+                        <span>พิมพ์ใบรับรองเวร</span>
                       </button>
 
                       <button

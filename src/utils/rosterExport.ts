@@ -626,3 +626,425 @@ export async function exportPublicRosterToPng(roster: RosterPublicMonth): Promis
   const filename = `ตารางเวร_กลุ่มงานเภสัชกรรม_${THAI_MONTHS[roster.month - 1]}_${roster.yearAD + 543}.png`;
   triggerBlobDownload(blob, filename);
 }
+
+/**
+ * Draw crisp wrapped centered text inside a rectangle on Canvas
+ */
+function drawCenteredLines(
+  ctx: CanvasRenderingContext2D,
+  lines: string[],
+  centerX: number,
+  centerY: number,
+  lineHeight: number
+) {
+  const totalH = (lines.length - 1) * lineHeight;
+  const startY = centerY - totalH / 2;
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, centerX, startY + idx * lineHeight);
+  });
+}
+
+/**
+ * Export Official Sign-In Certificate (ใบรับรองเวร) directly to A4 Portrait PDF
+ * Zero host overlays ("Powered by Netlify"), exact 14pt Sarabun Thai shaping, Head signatory on EVERY page.
+ */
+export async function exportSignInSheetToPdf(
+  roster: RosterAdminMonth,
+  pages: Array<Array<{ dateStr: string; timeRange: string; staffName: string }>>
+): Promise<void> {
+  if (document.fonts && document.fonts.ready) {
+    await document.fonts.ready;
+  }
+
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const W = 1654; // A4 portrait at 200 DPI (210mm)
+  const H = 2339; // (297mm)
+  const marginX = 88;
+  const marginTop = 82;
+  const contentW = W - marginX * 2; // 1478
+
+  const buddhistYear = roster.yearAD + 543;
+  const monthName = THAI_MONTHS[roster.month - 1];
+  const fontFamily = "'TH SarabunPSK', 'THSarabunPSK', 'Sarabun', sans-serif";
+
+  // 5 columns matching IMG_3147_e95ed65f.jpeg proportions (13%, 16%, 21%, 21%, 29%)
+  const colWidths = [
+    Math.round(contentW * 0.13),
+    Math.round(contentW * 0.16),
+    Math.round(contentW * 0.21),
+    Math.round(contentW * 0.21),
+    contentW -
+      (Math.round(contentW * 0.13) +
+        Math.round(contentW * 0.16) +
+        Math.round(contentW * 0.21) +
+        Math.round(contentW * 0.21)),
+  ];
+
+  const colX: number[] = [marginX];
+  for (let i = 0; i < colWidths.length; i++) {
+    colX.push(colX[i] + colWidths[i]);
+  }
+
+  const safePages = pages.length > 0 ? pages : [[]];
+
+  safePages.forEach((pageRows, pageIdx) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('ไม่สามารถสร้างไฟล์ PDF ได้บนเบราว์เซอร์นี้');
+    }
+
+    // Pure white A4 sheet
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+
+    // Header title
+    ctx.fillStyle = '#000000';
+    ctx.font = `700 39px ${fontFamily}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      'แบบลงเวลาปฏิบัติงานนอกเวลาราชการกลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค',
+      W / 2,
+      marginTop + 20
+    );
+    ctx.fillText(`ประจำเดือน ${monthName} พ.ศ. ${buddhistYear}`, W / 2, marginTop + 70);
+
+    // Table geometry
+    const tableTopY = marginTop + 108;
+    const theadH = 100;
+    const signatoryAreaH = 235;
+    const bottomMargin = 65;
+    const maxBodyH = H - bottomMargin - signatoryAreaH - (tableTopY + theadH);
+    const rowCount = Math.max(pageRows.length, 1);
+    const rowH = Math.min(58, Math.floor(maxBodyH / rowCount));
+
+    // Table Header background
+    ctx.fillStyle = '#EFEFEF';
+    ctx.fillRect(marginX, tableTopY, contentW, theadH);
+
+    // Header texts
+    ctx.fillStyle = '#000000';
+    ctx.font = `700 35px ${fontFamily}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const headerLines: string[][] = [
+      ['วัน/เดือน/ปี'],
+      ['เวลาที่ปฏิบัติงาน'],
+      ['ชื่อ-นามสกุล', 'ผู้ปฏิบัติงาน'],
+      ['ลงนามลายมือ', 'ผู้ปฏิบัติงาน'],
+      ['ลงนามผู้ควบคุม/รับรองการทำงาน', '(พยาบาล ER)'],
+    ];
+    headerLines.forEach((lines, idx) => {
+      drawCenteredLines(ctx, lines, colX[idx] + colWidths[idx] / 2, tableTopY + theadH / 2, 38);
+    });
+
+    // Data rows
+    const rowFontPx = Math.min(35, Math.max(28, Math.floor(rowH * 0.64)));
+    ctx.font = `400 ${rowFontPx}px ${fontFamily}`;
+    pageRows.forEach((item, rIdx) => {
+      const ry = tableTopY + theadH + rIdx * rowH;
+      const centerY = ry + rowH / 2 + 1;
+
+      ctx.fillStyle = '#000000';
+      ctx.textAlign = 'center';
+      ctx.fillText(item.dateStr, colX[0] + colWidths[0] / 2, centerY, colWidths[0] - 12);
+      ctx.fillText(item.timeRange, colX[1] + colWidths[1] / 2, centerY, colWidths[1] - 12);
+
+      ctx.textAlign = 'left';
+      ctx.fillText(item.staffName, colX[2] + 12, centerY, colWidths[2] - 24);
+    });
+
+    // Draw crisp outer & inner table borders
+    const tableBottomY = tableTopY + theadH + pageRows.length * rowH;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2;
+
+    // Horizontal lines
+    ctx.beginPath();
+    ctx.moveTo(marginX, tableTopY);
+    ctx.lineTo(marginX + contentW, tableTopY);
+    ctx.moveTo(marginX, tableTopY + theadH);
+    ctx.lineTo(marginX + contentW, tableTopY + theadH);
+    for (let r = 1; r <= pageRows.length; r++) {
+      const y = tableTopY + theadH + r * rowH;
+      ctx.moveTo(marginX, y);
+      ctx.lineTo(marginX + contentW, y);
+    }
+    ctx.stroke();
+
+    // Vertical lines
+    ctx.beginPath();
+    colX.forEach((vx) => {
+      ctx.moveTo(vx, tableTopY);
+      ctx.lineTo(vx, tableBottomY);
+    });
+    ctx.stroke();
+
+    // Bottom-Right Official Signatory Block on EVERY page
+    const sigCenterX = marginX + contentW - 250;
+    const sigStartY = tableBottomY + 52;
+    ctx.fillStyle = '#000000';
+    ctx.font = `400 37px ${fontFamily}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ลงชื่อ ………………………………..', sigCenterX, sigStartY);
+    ctx.fillText('(นายศักดิ์ชาย ขัติยา)', sigCenterX, sigStartY + 46);
+    ctx.fillText('เภสัชกรชำนาญการพิเศษ', sigCenterX, sigStartY + 92);
+    ctx.fillText('หัวหน้ากลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค', sigCenterX, sigStartY + 138);
+
+    if (pageIdx > 0) {
+      pdf.addPage('a4', 'portrait');
+    }
+    const imgData = canvas.toDataURL('image/png');
+    pdf.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+  });
+
+  const filename = `ใบรับรองเวร_กลุ่มงานเภสัชกรรม_${monthName}_${buddhistYear}.pdf`;
+  pdf.save(filename);
+}
+
+/**
+ * Export Official Confidential Shift Roster (with rates, totals & signatories) directly to A4 Landscape PDF
+ * Zero host overlays ("Powered by Netlify").
+ */
+export async function exportOfficialRosterToPdf(
+  roster: RosterAdminMonth,
+  config: RosterConfig
+): Promise<void> {
+  if (document.fonts && document.fonts.ready) {
+    await document.fonts.ready;
+  }
+
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const W = 2480; // A4 landscape ~212 DPI (297mm)
+  const H = 1754; // (210mm)
+  const marginX = 72;
+  const marginTop = 64;
+  const contentW = W - marginX * 2; // 2336
+
+  const daysCount = getDaysInMonth(roster.yearAD, roster.month);
+  const sortedRows = [...roster.rows].sort((a, b) => a.order - b.order);
+  const thaiMonthLabel = formatThaiMonthYear(roster.yearAD, roster.month);
+  const fontFamily = "'TH SarabunPSK', 'THSarabunPSK', 'Sarabun', sans-serif";
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('ไม่สามารถสร้างไฟล์ PDF ได้บนเบราว์เซอร์นี้');
+  }
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
+
+  // Title
+  ctx.fillStyle = '#000000';
+  ctx.font = `700 36px ${fontFamily}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${roster.title} ประจำเดือน ${thaiMonthLabel}`, W / 2, marginTop + 18);
+
+  // Geometry matching official A4 table proportions (11.5%, 8.5%, 6%, 62% days, 6%, 6%)
+  const colNameW = Math.round(contentW * 0.115);
+  const colPosW = Math.round(contentW * 0.085);
+  const colRateW = Math.round(contentW * 0.06);
+  const colCountW = Math.round(contentW * 0.06);
+  const colAmountW = Math.round(contentW * 0.06);
+  const daysTotalW = contentW - (colNameW + colPosW + colRateW + colCountW + colAmountW);
+  const colDayW = daysTotalW / daysCount;
+
+  const colXName = marginX;
+  const colXPos = colXName + colNameW;
+  const colXRate = colXPos + colPosW;
+  const colXDays = colXRate + colRateW;
+  const colXCount = colXDays + daysTotalW;
+  const colXAmount = colXCount + colCountW;
+  const colXEnd = marginX + contentW;
+
+  const tableTopY = marginTop + 56;
+  const theadH = 54;
+  const shiftRowH = Math.min(44, Math.max(30, Math.floor((H - 470 - tableTopY - theadH - 48) / Math.max(sortedRows.length * 2, 1))));
+  const staffBlockH = shiftRowH * 2;
+  const totalRowH = 48;
+
+  // Header fill
+  ctx.fillStyle = '#F7F7EC';
+  ctx.fillRect(marginX, tableTopY, contentW, theadH);
+  for (let d = 1; d <= daysCount; d++) {
+    if (roster.holidays.includes(d)) {
+      ctx.fillStyle = '#E7EFE0';
+      ctx.fillRect(colXDays + (d - 1) * colDayW, tableTopY, colDayW, theadH);
+    }
+  }
+
+  // Header labels
+  ctx.fillStyle = '#000000';
+  ctx.font = `700 25px ${fontFamily}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('ชื่อ-สกุล', colXName + colNameW / 2, tableTopY + theadH / 2);
+  ctx.fillText('ตำแหน่ง', colXPos + colPosW / 2, tableTopY + theadH / 2);
+  ctx.fillText('เวรละ', colXRate + colRateW / 2, tableTopY + theadH / 2);
+  for (let d = 1; d <= daysCount; d++) {
+    ctx.fillText(String(d), colXDays + (d - 0.5) * colDayW, tableTopY + theadH / 2);
+  }
+  ctx.fillText('จำนวน', colXCount + colCountW / 2, tableTopY + theadH / 2);
+  ctx.fillText('จำนวนเงิน', colXAmount + colAmountW / 2, tableTopY + theadH / 2);
+
+  // Staff Rows
+  let yCursor = tableTopY + theadH;
+  let grandTotalPay = 0;
+
+  sortedRows.forEach((row) => {
+    const topY = yCursor;
+    const botY = topY + shiftRowH;
+    const mCount = row.morningDays.length;
+    const aCount = row.afternoonDays.length;
+    const rowAmount = mCount * row.morningRate + aCount * row.afternoonRate;
+    grandTotalPay += rowAmount;
+
+    // Holiday shading
+    for (let d = 1; d <= daysCount; d++) {
+      if (roster.holidays.includes(d)) {
+        ctx.fillStyle = '#E7EFE0';
+        ctx.fillRect(colXDays + (d - 1) * colDayW, topY, colDayW, staffBlockH);
+      }
+    }
+
+    ctx.fillStyle = '#000000';
+    ctx.font = `400 24px ${fontFamily}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(row.name, colXName + 10, topY + staffBlockH / 2, colNameW - 20);
+
+    ctx.textAlign = 'center';
+    ctx.fillText(row.position, colXPos + colPosW / 2, topY + staffBlockH / 2, colPosW - 14);
+
+    ctx.textAlign = 'right';
+    ctx.fillText(`${row.morningRate} (ช):`, colXDays - 8, topY + shiftRowH / 2, colRateW - 14);
+    ctx.fillText(`${row.afternoonRate} (บ):`, colXDays - 8, botY + shiftRowH / 2, colRateW - 14);
+
+    ctx.textAlign = 'center';
+    for (let d = 1; d <= daysCount; d++) {
+      const cx = colXDays + (d - 0.5) * colDayW;
+      if (row.morningDays.includes(d)) {
+        ctx.fillText('ช', cx, topY + shiftRowH / 2);
+      }
+      if (row.afternoonDays.includes(d)) {
+        ctx.fillText('บ', cx, botY + shiftRowH / 2);
+      }
+    }
+
+    ctx.fillText(`ช : ${mCount}`, colXCount + colCountW / 2, topY + staffBlockH * 0.32);
+    ctx.fillText(`บ : ${aCount}`, colXCount + colCountW / 2, topY + staffBlockH * 0.7);
+
+    ctx.font = `700 25px ${fontFamily}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(rowAmount.toLocaleString('th-TH'), colXEnd - 10, topY + staffBlockH / 2);
+
+    // Row horizontal lines
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(colXRate, botY);
+    ctx.lineTo(colXCount, botY);
+    ctx.moveTo(marginX, topY + staffBlockH);
+    ctx.lineTo(colXEnd, topY + staffBlockH);
+    ctx.stroke();
+
+    yCursor += staffBlockH;
+  });
+
+  // Grand total row
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(marginX, yCursor, contentW, totalRowH);
+  ctx.fillStyle = '#000000';
+  ctx.font = `700 26px ${fontFamily}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('รวมทั้งสิ้น', marginX + (colXAmount - marginX) / 2, yCursor + totalRowH / 2);
+  ctx.textAlign = 'right';
+  ctx.fillText(grandTotalPay.toLocaleString('th-TH'), colXEnd - 10, yCursor + totalRowH / 2);
+
+  const tableBottomY = yCursor + totalRowH;
+
+  // Borders
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(marginX, tableTopY);
+  ctx.lineTo(colXEnd, tableTopY);
+  ctx.moveTo(marginX, tableTopY + theadH);
+  ctx.lineTo(colXEnd, tableTopY + theadH);
+  ctx.moveTo(marginX, tableBottomY);
+  ctx.lineTo(colXEnd, tableBottomY);
+  ctx.stroke();
+
+  // Vertical lines
+  const staticV = [colXName, colXPos, colXRate, colXDays, colXCount, colXAmount, colXEnd];
+  ctx.beginPath();
+  staticV.forEach((vx) => {
+    const endY = vx === colXName || vx === colXAmount || vx === colXEnd ? tableBottomY : yCursor;
+    ctx.moveTo(vx, tableTopY);
+    ctx.lineTo(vx, endY);
+  });
+  for (let d = 1; d < daysCount; d++) {
+    const vx = colXDays + d * colDayW;
+    ctx.moveTo(vx, tableTopY);
+    ctx.lineTo(vx, yCursor);
+  }
+  ctx.stroke();
+
+  // Legend
+  const legendY = tableBottomY + 44;
+  ctx.fillStyle = '#000000';
+  ctx.font = `700 25px ${fontFamily}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('หมายเหตุ:', marginX, legendY);
+  ctx.font = `400 25px ${fontFamily}`;
+  ctx.fillText(config.morningLabel, marginX + 160, legendY);
+  ctx.fillText(config.afternoonLabel, marginX + 160, legendY + 36);
+
+  // Two Official Signatories
+  const sigY = legendY + 145;
+  const leftSigX = marginX + contentW * 0.25;
+  const rightSigX = marginX + contentW * 0.75;
+
+  ctx.textAlign = 'center';
+  ctx.font = `400 26px ${fontFamily}`;
+  ctx.fillText('........................................................', leftSigX, sigY);
+  ctx.fillText('........................................................', rightSigX, sigY);
+
+  ctx.font = `700 26px ${fontFamily}`;
+  ctx.fillText(config.leftSignatoryName || '', leftSigX, sigY + 40);
+  ctx.fillText(config.rightSignatoryName || '', rightSigX, sigY + 40);
+
+  ctx.font = `400 25px ${fontFamily}`;
+  ctx.fillText(config.leftSignatoryPosition || '', leftSigX, sigY + 76);
+  ctx.fillText(config.rightSignatoryPosition || '', rightSigX, sigY + 76);
+
+  ctx.fillText(config.leftSignatoryRole || '', leftSigX, sigY + 112);
+  ctx.fillText(config.rightSignatoryRole || '', rightSigX, sigY + 112);
+
+  const imgData = canvas.toDataURL('image/png');
+  pdf.addImage(imgData, 'PNG', 0, 0, 297, 210, undefined, 'FAST');
+
+  const filename = `ตารางเวรราชการ_กลุ่มงานเภสัชกรรม_${THAI_MONTHS[roster.month - 1]}_${roster.yearAD + 543}.pdf`;
+  pdf.save(filename);
+}
+
