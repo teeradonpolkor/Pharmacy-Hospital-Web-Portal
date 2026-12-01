@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
+  initializeFirestore,
   collection,
   doc,
   setDoc,
@@ -12,6 +13,7 @@ import {
   writeBatch,
   query,
   where,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
@@ -43,8 +45,23 @@ import {
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-// CRITICAL: Must pass databaseId from config
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// CRITICAL: Must pass databaseId from config.
+// Use experimentalForceLongPolling in browsers to avoid WebChannel streaming failures behind hospital proxies/iframes.
+let dbInstance: Firestore;
+try {
+  dbInstance =
+    typeof window !== 'undefined'
+      ? initializeFirestore(
+          app,
+          { experimentalForceLongPolling: true },
+          firebaseConfig.firestoreDatabaseId
+        )
+      : getFirestore(app, firebaseConfig.firestoreDatabaseId);
+} catch {
+  dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
+
+export const db = dbInstance;
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -105,16 +122,34 @@ export function handleFirestoreError(
 }
 
 // Test connection on app launch
-export async function testFirestoreConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+export async function testFirestoreConnection(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
   }
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const isOfflineOrUnavailable =
+        msg.includes('the client is offline') ||
+        msg.includes('unavailable') ||
+        msg.includes('Could not reach Cloud Firestore backend');
+
+      if (attempt === 0 && isOfflineOrUnavailable) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        continue;
+      }
+
+      if (msg.includes('the client is offline')) {
+        console.error('Please check your Firebase configuration.');
+      }
+      return false;
+    }
+  }
+  return false;
 }
 
 // Seed initial hospital portal data if database is brand new

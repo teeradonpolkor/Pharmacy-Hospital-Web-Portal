@@ -165,8 +165,13 @@ export default function App() {
 
   // Connect Firebase Firestore Real-time Central Database (Public Data)
   useEffect(() => {
-    testFirestoreConnection();
-    seedInitialDataIfEmpty();
+    let isMounted = true;
+    (async () => {
+      const connected = await testFirestoreConnection();
+      if (connected && isMounted) {
+        await seedInitialDataIfEmpty();
+      }
+    })();
 
     const unsubApps = subscribeToApps((remoteApps) => {
       if (remoteApps && remoteApps.length > 0) {
@@ -202,6 +207,7 @@ export default function App() {
     });
 
     return () => {
+      isMounted = false;
       unsubApps();
       unsubCats();
       unsubAnn();

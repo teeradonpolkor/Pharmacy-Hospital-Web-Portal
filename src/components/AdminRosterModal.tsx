@@ -22,6 +22,7 @@ import {
   Sparkles,
   Flag,
   FileSpreadsheet,
+  ClipboardList,
 } from 'lucide-react';
 import {
   RosterStaff,
@@ -91,6 +92,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string>('');
   const [showOfficialPrintPreview, setShowOfficialPrintPreview] = useState<boolean>(false);
+  const [showSignInSheetPreview, setShowSignInSheetPreview] = useState<boolean>(false);
 
   // Thai holiday checker & custom holiday form state
   const [showHolidayPanel, setShowHolidayPanel] = useState<boolean>(false);
@@ -485,6 +487,170 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
       setIsExportingExcel(false);
     }
   };
+
+  // Build chronological sign-in sheet rows from the current monthly schedule
+  const signInSheetRows = useMemo(() => {
+    if (!draftRoster) return [];
+    const sortedStaff = [...draftRoster.rows].sort((a, b) => a.order - b.order);
+    const buddhistYear = draftRoster.yearAD + 543;
+    const mm = String(draftRoster.month).padStart(2, '0');
+    const result: Array<{
+      key: string;
+      dateStr: string;
+      timeRange: string;
+      staffName: string;
+    }> = [];
+
+    for (let day = 1; day <= daysInSelectedMonth; day++) {
+      const dd = String(day).padStart(2, '0');
+      const dateStr = `${dd}/${mm}/${buddhistYear}`;
+
+      const morningWorkers = sortedStaff.filter((r) => r.morningDays.includes(day));
+      const afternoonWorkers = sortedStaff.filter((r) => r.afternoonDays.includes(day));
+
+      morningWorkers.forEach((w, idx) => {
+        result.push({
+          key: `${day}-m-${w.staffId}-${idx}`,
+          dateStr,
+          timeRange: '08.00 – 16.00 น.',
+          staffName: w.name,
+        });
+      });
+
+      afternoonWorkers.forEach((w, idx) => {
+        result.push({
+          key: `${day}-a-${w.staffId}-${idx}`,
+          dateStr,
+          timeRange: '16.01 – 20.00 น.',
+          staffName: w.name,
+        });
+      });
+
+      // Preserve date row even if no shifts scheduled for that day
+      if (morningWorkers.length === 0 && afternoonWorkers.length === 0) {
+        result.push({
+          key: `${day}-empty`,
+          dateStr,
+          timeRange: '',
+          staffName: '',
+        });
+      }
+    }
+
+    return result;
+  }, [draftRoster, daysInSelectedMonth]);
+
+  // Sign-In Sheet (ใบรองเวร) A4 Portrait Print Preview Overlay (matches IMG_3147_e95ed65f.jpeg)
+  if (showSignInSheetPreview && draftRoster) {
+    const buddhistYear = draftRoster.yearAD + 543;
+    const monthName = THAI_MONTHS[draftRoster.month - 1];
+
+    return (
+      <div className="print-reset-container fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex flex-col overflow-auto p-4 sm:p-8">
+        {/* Switch browser @page orientation to A4 Portrait while this preview is open */}
+        <style>{`@media print { @page { size: A4 portrait; margin: 10mm 12mm; } }`}</style>
+
+        {/* Non-print toolbar */}
+        <div className="no-print max-w-[900px] w-full mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-lg">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShowSignInSheetPreview(false)}
+              className="px-3.5 py-2 rounded-xl bg-[#F4EFE6] hover:bg-[#E6D5B7] text-[#1E223D] text-xs font-semibold flex items-center gap-2 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>กลับหน้าจัดตารางเวร</span>
+            </button>
+            <div>
+              <h3 className="text-sm font-bold text-[#1E223D]">
+                ตัวอย่างแบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรองเวร)
+              </h3>
+              <p className="text-[11px] text-[#4B5277]">
+                ฟอนต์ TH SarabunPSK ขนาด 14 · ดึงช่วงเวลาและชื่อผู้ปฏิบัติงานอัตโนมัติ (กระดาษ A4 แนวตั้ง)
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => window.print()}
+            className="px-5 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+          >
+            <Printer className="w-4 h-4" />
+            <span>พิมพ์ใบรองเวร (A4 แนวตั้ง)</span>
+          </button>
+        </div>
+
+        {/* Printable A4 Portrait Sign-In Form */}
+        <div className="printable-signin-sheet font-sarabun-official max-w-[210mm] w-full mx-auto bg-white text-black p-6 sm:p-10 rounded-xl shadow-2xl border border-slate-300 leading-snug">
+          {/* Header */}
+          <div className="text-center font-bold mb-2">
+            <div>แบบลงเวลาปฏิบัติงานนอกเวลาราชการกลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค</div>
+            <div className="mt-0.5">
+              ประจำเดือน {monthName} พ.ศ. {buddhistYear}
+            </div>
+          </div>
+
+          {/* 5-Column Sign-In Table */}
+          <table className="w-full table-fixed border-collapse border border-black text-black">
+            <colgroup>
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '29%' }} />
+            </colgroup>
+
+            <thead>
+              <tr className="bg-[#efefef]">
+                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
+                  วัน/เดือน/ปี
+                </th>
+                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
+                  เวลาที่ปฏิบัติงาน
+                </th>
+                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
+                  ชื่อ-นามสกุล ผู้ปฏิบัติงาน
+                </th>
+                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
+                  ลงนามลายมือผู้ปฏิบัติงาน
+                </th>
+                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
+                  ลงนามผู้ควบคุม/รับรองการทำงาน (พยาบาล ER)
+                </th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {signInSheetRows.map((item) => (
+                <tr key={item.key}>
+                  <td className="border border-black px-1 py-[3px] text-center align-middle whitespace-nowrap tabular-nums">
+                    {item.dateStr}
+                  </td>
+                  <td className="border border-black px-1 py-[3px] text-center align-middle whitespace-nowrap tabular-nums">
+                    {item.timeRange}
+                  </td>
+                  <td className="border border-black px-1.5 py-[3px] text-left align-middle break-words">
+                    {item.staffName}
+                  </td>
+                  <td className="border border-black px-1 py-[3px]">&nbsp;</td>
+                  <td className="border border-black px-1 py-[3px]">&nbsp;</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/* Bottom-Right Official Signatory Block */}
+          <div className="mt-8 flex justify-end" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+            <div className="text-center min-w-[260px] leading-snug">
+              <div className="mb-1">ลงชื่อ ………………………………..</div>
+              <div>(นายศักดิ์ชาย ขัติยา)</div>
+              <div>เภสัชกรชำนาญการพิเศษ</div>
+              <div>หัวหน้ากลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Official Print Preview Overlay (matches image_b01088e6.png)
   if (showOfficialPrintPreview && draftRoster) {
@@ -938,6 +1104,15 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5" />
                         <span>{isExportingExcel ? 'กำลังส่งออก...' : 'ดาวน์โหลด Excel'}</span>
+                      </button>
+
+                      <button
+                        onClick={() => setShowSignInSheetPreview(true)}
+                        className="px-3.5 py-2 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
+                        title="พิมพ์แบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรองเวร) ดึงชื่อและเวลาอัตโนมัติ"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5" />
+                        <span>พิมพ์ใบรองเวร</span>
                       </button>
 
                       <button

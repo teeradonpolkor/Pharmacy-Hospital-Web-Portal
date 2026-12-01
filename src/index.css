@@ -162,4 +162,33 @@
   .printable-roster .overflow-x-auto {
     overflow: visible !important;
   }
+
+  .printable-signin-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    font-family: 'TH SarabunPSK', 'THSarabunPSK', 'Sarabun', sans-serif !important;
+    font-size: 14pt !important;
+  }
+
+  .printable-signin-sheet thead {
+    display: table-header-group;
+  }
+
+  .printable-signin-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+.font-sarabun-official {
+  font-family: 'TH SarabunPSK', 'THSarabunPSK', 'Sarabun', sans-serif;
+  font-size: 14pt;
 }
