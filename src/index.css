@@ -128,8 +128,15 @@
     print-color-adjust: exact !important;
   }
 
-  .no-print {
+  .no-print,
+  body > *:not(#root),
+  [id*="netlify"],
+  [class*="netlify"],
+  a[href*="netlify.com"],
+  a[href*="netlify.app"],
+  iframe[src*="netlify"] {
     display: none !important;
+    visibility: hidden !important;
   }
 
   .print-only {
@@ -163,7 +170,8 @@
     overflow: visible !important;
   }
 
-  .printable-signin-sheet {
+  .printable-signin-sheet,
+  .printable-signin-page {
     position: static !important;
     width: 100% !important;
     max-width: none !important;
@@ -178,11 +186,18 @@
     font-size: 14pt !important;
   }
 
-  .printable-signin-sheet thead {
+  .print-page-break {
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+
+  .printable-signin-sheet thead,
+  .printable-signin-page thead {
     display: table-header-group;
   }
 
-  .printable-signin-sheet tr {
+  .printable-signin-sheet tr,
+  .printable-signin-page tr {
     break-inside: avoid;
     page-break-inside: avoid;
   }

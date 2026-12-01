@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   CalendarDays,
   ChevronLeft,
@@ -20,6 +20,7 @@ import {
   THAI_DAYS_SHORT,
 } from '../data/rosterData';
 import { exportPublicRosterToPng } from '../utils/rosterExport';
+import { cleanPrintElement } from '../utils/cleanPrint';
 
 interface PublicRosterViewProps {
   publicRosters: RosterPublicMonth[];
@@ -68,6 +69,7 @@ export const PublicRosterView: React.FC<PublicRosterViewProps> = ({
 
   const [selectedStaffId, setSelectedStaffId] = useState<string>('all');
   const [isExportingImage, setIsExportingImage] = useState<boolean>(false);
+  const publicPrintRef = useRef<HTMLDivElement | null>(null);
 
   const activeRoster = useMemo(() => {
     return sortedRosters.find((r) => r.monthKey === selectedMonthKey) || null;
@@ -88,7 +90,13 @@ export const PublicRosterView: React.FC<PublicRosterViewProps> = ({
   };
 
   const handlePrintPublicRoster = () => {
-    window.print();
+    cleanPrintElement(publicPrintRef.current, {
+      pageSize: 'A4 landscape',
+      margin: '7mm',
+      title: activeRoster
+        ? `${activeRoster.title} ประจำเดือน ${formatThaiMonthYear(activeRoster.yearAD, activeRoster.month)}`
+        : 'ตารางปฏิบัติงานนอกเวลาราชการ',
+    });
   };
 
   const handleDownloadImage = async () => {
@@ -306,7 +314,10 @@ export const PublicRosterView: React.FC<PublicRosterViewProps> = ({
           </p>
         </div>
       ) : (
-        <div className="printable-roster rounded-3xl bg-white/95 border border-[#1E223D]/12 shadow-sm overflow-hidden print:border print:border-[#1E223D]/25">
+        <div
+          ref={publicPrintRef}
+          className="printable-roster rounded-3xl bg-white/95 border border-[#1E223D]/12 shadow-sm overflow-hidden print:border print:border-[#1E223D]/25"
+        >
           {/* Roster Table Header */}
           <div className="px-5 py-4 sm:px-6 border-b border-[#1E223D]/10 bg-[#F9F5EE] flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:px-3 print:py-2">
             <div>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   X,
   CalendarDays,
@@ -48,6 +48,7 @@ import {
   THAI_HOLIDAY_CATEGORY_LABELS,
 } from '../data/thaiHolidays';
 import { exportAdminRosterToExcel } from '../utils/rosterExport';
+import { cleanPrintElement } from '../utils/cleanPrint';
 
 interface AdminRosterModalProps {
   isOpen: boolean;
@@ -93,6 +94,9 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
   const [toastMsg, setToastMsg] = useState<string>('');
   const [showOfficialPrintPreview, setShowOfficialPrintPreview] = useState<boolean>(false);
   const [showSignInSheetPreview, setShowSignInSheetPreview] = useState<boolean>(false);
+  const [signInMaxRowsPerPage, setSignInMaxRowsPerPage] = useState<number>(22);
+  const signInPrintRef = useRef<HTMLDivElement | null>(null);
+  const officialPrintRef = useRef<HTMLDivElement | null>(null);
 
   // Thai holiday checker & custom holiday form state
   const [showHolidayPanel, setShowHolidayPanel] = useState<boolean>(false);
@@ -540,6 +544,18 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
     return result;
   }, [draftRoster, daysInSelectedMonth]);
 
+  // Split sign-in rows into balanced A4 Portrait pages so Head signatory appears on EVERY page
+  const signInPages = useMemo(() => {
+    if (signInSheetRows.length === 0) return [[]];
+    const pageCount = Math.max(1, Math.ceil(signInSheetRows.length / signInMaxRowsPerPage));
+    const balancedPerPage = Math.ceil(signInSheetRows.length / pageCount);
+    const pages: Array<typeof signInSheetRows> = [];
+    for (let i = 0; i < signInSheetRows.length; i += balancedPerPage) {
+      pages.push(signInSheetRows.slice(i, i + balancedPerPage));
+    }
+    return pages;
+  }, [signInSheetRows, signInMaxRowsPerPage]);
+
   // Sign-In Sheet (ใบรองเวร) A4 Portrait Print Preview Overlay (matches IMG_3147_e95ed65f.jpeg)
   if (showSignInSheetPreview && draftRoster) {
     const buddhistYear = draftRoster.yearAD + 543;
@@ -548,7 +564,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
     return (
       <div className="print-reset-container fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex flex-col overflow-auto p-4 sm:p-8">
         {/* Switch browser @page orientation to A4 Portrait while this preview is open */}
-        <style>{`@media print { @page { size: A4 portrait; margin: 10mm 12mm; } }`}</style>
+        <style>{`@media print { @page { size: A4 portrait; margin: 9mm 11mm; } }`}</style>
 
         {/* Non-print toolbar */}
         <div className="no-print max-w-[900px] w-full mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-lg">
@@ -562,91 +578,135 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             </button>
             <div>
               <h3 className="text-sm font-bold text-[#1E223D]">
-                ตัวอย่างแบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรองเวร)
+                ตัวอย่างแบบลงเวลาปฏิบัติงานนอกเวลาราชการ (ใบรองเวร) · {signInPages.length} แผ่น
               </h3>
               <p className="text-[11px] text-[#4B5277]">
-                ฟอนต์ TH SarabunPSK ขนาด 14 · ดึงช่วงเวลาและชื่อผู้ปฏิบัติงานอัตโนมัติ (กระดาษ A4 แนวตั้ง)
+                ฟอนต์ TH SarabunPSK ขนาด 14 · มีช่องลงชื่อหัวหน้ากลุ่มงานฯ ครบทุกแผ่น (กระดาษ A4 แนวตั้ง)
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => window.print()}
-            className="px-5 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
-          >
-            <Printer className="w-4 h-4" />
-            <span>พิมพ์ใบรองเวร (A4 แนวตั้ง)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-[#1E223D] bg-[#F4EFE6] px-3 py-2 rounded-xl border border-[#1E223D]/10">
+              <span>แถวสูงสุด/แผ่น:</span>
+              <select
+                value={signInMaxRowsPerPage}
+                onChange={(e) => setSignInMaxRowsPerPage(Number(e.target.value))}
+                className="bg-transparent font-bold text-[#1E223D] outline-none cursor-pointer"
+              >
+                {[18, 20, 22, 24, 26].map((n) => (
+                  <option key={n} value={n}>
+                    {n} แถว
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              onClick={() =>
+                cleanPrintElement(signInPrintRef.current, {
+                  pageSize: 'A4 portrait',
+                  margin: '9mm 11mm',
+                  title: `แบบลงเวลาปฏิบัติงานนอกเวลาราชการ-${monthName}-${buddhistYear}`,
+                })
+              }
+              className="px-5 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+            >
+              <Printer className="w-4 h-4" />
+              <span>พิมพ์ใบรองเวร (A4 แนวตั้ง)</span>
+            </button>
+          </div>
         </div>
 
-        {/* Printable A4 Portrait Sign-In Form */}
-        <div className="printable-signin-sheet font-sarabun-official max-w-[210mm] w-full mx-auto bg-white text-black p-6 sm:p-10 rounded-xl shadow-2xl border border-slate-300 leading-snug">
-          {/* Header */}
-          <div className="text-center font-bold mb-2">
-            <div>แบบลงเวลาปฏิบัติงานนอกเวลาราชการกลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค</div>
-            <div className="mt-0.5">
-              ประจำเดือน {monthName} พ.ศ. {buddhistYear}
+        {/* Printable A4 Portrait Sign-In Form Pages (Head signatory on EVERY sheet) */}
+        <div ref={signInPrintRef} className="space-y-6 print:space-y-0">
+          {signInPages.map((pageRows, pageIdx) => (
+            <div
+              key={pageIdx}
+              className={`printable-signin-page font-sarabun-official max-w-[210mm] w-full mx-auto bg-white text-black p-6 sm:p-10 rounded-xl shadow-2xl border border-slate-300 leading-snug ${
+                pageIdx < signInPages.length - 1 ? 'print-page-break' : ''
+              }`}
+            >
+              {/* Page badge (preview only) */}
+              {signInPages.length > 1 && (
+                <div className="no-print mb-2 flex justify-end">
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-sans font-semibold">
+                    แผ่นที่ {pageIdx + 1} / {signInPages.length}
+                  </span>
+                </div>
+              )}
+
+              {/* Header */}
+              <div className="text-center font-bold mb-2">
+                <div>แบบลงเวลาปฏิบัติงานนอกเวลาราชการกลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค</div>
+                <div className="mt-0.5">
+                  ประจำเดือน {monthName} พ.ศ. {buddhistYear}
+                </div>
+              </div>
+
+              {/* 5-Column Sign-In Table */}
+              <table className="w-full table-fixed border-collapse border border-black text-black">
+                <colgroup>
+                  <col style={{ width: '13%' }} />
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '21%' }} />
+                  <col style={{ width: '21%' }} />
+                  <col style={{ width: '29%' }} />
+                </colgroup>
+
+                <thead>
+                  <tr className="bg-[#efefef]">
+                    <th className="border border-black px-1 py-1 text-center font-bold leading-tight">
+                      วัน/เดือน/ปี
+                    </th>
+                    <th className="border border-black px-1 py-1 text-center font-bold leading-tight">
+                      เวลาที่ปฏิบัติงาน
+                    </th>
+                    <th className="border border-black px-1 py-1 text-center font-bold leading-tight">
+                      ชื่อ-นามสกุล ผู้ปฏิบัติงาน
+                    </th>
+                    <th className="border border-black px-1 py-1 text-center font-bold leading-tight">
+                      ลงนามลายมือผู้ปฏิบัติงาน
+                    </th>
+                    <th className="border border-black px-1 py-1 text-center font-bold leading-tight">
+                      ลงนามผู้ควบคุม/รับรองการทำงาน (พยาบาล ER)
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {pageRows.map((item) => (
+                    <tr key={item.key}>
+                      <td className="border border-black px-1 py-[2px] text-center align-middle whitespace-nowrap tabular-nums leading-tight">
+                        {item.dateStr}
+                      </td>
+                      <td className="border border-black px-1 py-[2px] text-center align-middle whitespace-nowrap tabular-nums leading-tight">
+                        {item.timeRange}
+                      </td>
+                      <td className="border border-black px-1.5 py-[2px] text-left align-middle break-words leading-tight">
+                        {item.staffName}
+                      </td>
+                      <td className="border border-black px-1 py-[2px] leading-tight">&nbsp;</td>
+                      <td className="border border-black px-1 py-[2px] leading-tight">&nbsp;</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* Bottom-Right Official Signatory Block on EVERY sheet */}
+              <div
+                className="mt-5 flex justify-end"
+                style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+              >
+                <div className="text-center min-w-[260px] leading-tight">
+                  <div className="mb-1">ลงชื่อ ………………………………..</div>
+                  <div>(นายศักดิ์ชาย ขัติยา)</div>
+                  <div>เภสัชกรชำนาญการพิเศษ</div>
+                  <div>หัวหน้ากลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค</div>
+                </div>
+              </div>
             </div>
-          </div>
-
-          {/* 5-Column Sign-In Table */}
-          <table className="w-full table-fixed border-collapse border border-black text-black">
-            <colgroup>
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '16%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '29%' }} />
-            </colgroup>
-
-            <thead>
-              <tr className="bg-[#efefef]">
-                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
-                  วัน/เดือน/ปี
-                </th>
-                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
-                  เวลาที่ปฏิบัติงาน
-                </th>
-                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
-                  ชื่อ-นามสกุล ผู้ปฏิบัติงาน
-                </th>
-                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
-                  ลงนามลายมือผู้ปฏิบัติงาน
-                </th>
-                <th className="border border-black px-1 py-1.5 text-center font-bold leading-tight">
-                  ลงนามผู้ควบคุม/รับรองการทำงาน (พยาบาล ER)
-                </th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {signInSheetRows.map((item) => (
-                <tr key={item.key}>
-                  <td className="border border-black px-1 py-[3px] text-center align-middle whitespace-nowrap tabular-nums">
-                    {item.dateStr}
-                  </td>
-                  <td className="border border-black px-1 py-[3px] text-center align-middle whitespace-nowrap tabular-nums">
-                    {item.timeRange}
-                  </td>
-                  <td className="border border-black px-1.5 py-[3px] text-left align-middle break-words">
-                    {item.staffName}
-                  </td>
-                  <td className="border border-black px-1 py-[3px]">&nbsp;</td>
-                  <td className="border border-black px-1 py-[3px]">&nbsp;</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {/* Bottom-Right Official Signatory Block */}
-          <div className="mt-8 flex justify-end" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
-            <div className="text-center min-w-[260px] leading-snug">
-              <div className="mb-1">ลงชื่อ ………………………………..</div>
-              <div>(นายศักดิ์ชาย ขัติยา)</div>
-              <div>เภสัชกรชำนาญการพิเศษ</div>
-              <div>หัวหน้ากลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค</div>
-            </div>
-          </div>
+          ))}
         </div>
       </div>
     );
@@ -689,7 +749,13 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             </button>
 
             <button
-              onClick={() => window.print()}
+              onClick={() =>
+                cleanPrintElement(officialPrintRef.current, {
+                  pageSize: 'A4 landscape',
+                  margin: '7mm',
+                  title: `${draftRoster.title} ประจำเดือน ${formatThaiMonthYear(draftRoster.yearAD, draftRoster.month)}`,
+                })
+              }
               className="px-5 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
             >
               <Printer className="w-4 h-4" />
@@ -699,7 +765,10 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
         </div>
 
         {/* Printable Official Document */}
-        <div className="printable-roster max-w-[1200px] w-full mx-auto bg-white text-black p-5 sm:p-8 rounded-xl shadow-2xl border border-slate-300">
+        <div
+          ref={officialPrintRef}
+          className="printable-roster max-w-[1200px] w-full mx-auto bg-white text-black p-5 sm:p-8 rounded-xl shadow-2xl border border-slate-300"
+        >
           <div className="text-center font-bold text-xs sm:text-sm mb-3">
             {draftRoster.title} ประจำเดือน {formatThaiMonthYear(draftRoster.yearAD, draftRoster.month)}
           </div>
