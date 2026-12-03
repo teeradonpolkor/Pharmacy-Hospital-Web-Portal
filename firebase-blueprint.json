@@ -395,6 +395,89 @@
         }
       },
       "required": ["id", "dateKey", "yearAD", "month", "day", "name", "category", "createdAt"]
+    },
+    "HtmlSlide": {
+      "title": "HtmlSlide",
+      "description": "Uploaded or AI-generated HTML slide deck stored for open team presentation",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique slide identifier",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Presentation title",
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Short summary or notes",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "description": "Slide topic category",
+          "maxLength": 80
+        },
+        "presenter": {
+          "type": "string",
+          "description": "Author or presenter name",
+          "maxLength": 150
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Original HTML filename",
+          "maxLength": 200
+        },
+        "htmlContent": {
+          "type": "string",
+          "description": "Standalone HTML slide source code (inline when small, empty when chunked)",
+          "maxLength": 850000
+        },
+        "storageMode": {
+          "type": "string",
+          "enum": ["inline", "chunked"],
+          "description": "Storage strategy for inline small slides vs chunked large slides"
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of chunks in subcollection when storageMode is chunked"
+        },
+        "byteSize": {
+          "type": "number",
+          "description": "UTF-8 byte length of HTML content (up to 15 MB)"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation ISO timestamp",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last update ISO timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "title", "category", "htmlContent", "byteSize", "createdAt", "updatedAt"]
+    },
+    "HtmlSlideChunk": {
+      "title": "HtmlSlideChunk",
+      "description": "Ordered slice of a large HTML slide deck stored under /html_slides/{slideId}/chunks",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number",
+          "description": "Zero-based sequential chunk index"
+        },
+        "content": {
+          "type": "string",
+          "description": "HTML substring chunk (up to 300,000 characters)",
+          "maxLength": 300000
+        }
+      },
+      "required": ["index", "content"]
     }
   },
   "firestore": {
@@ -433,6 +516,14 @@
     "/thai_holidays/{holidayId}": {
       "schema": "ThaiHoliday",
       "description": "Custom Thai public holidays added by roster admins"
+    },
+    "/html_slides/{slideId}": {
+      "schema": "HtmlSlide",
+      "description": "Open-access uploaded HTML slide presentations"
+    },
+    "/html_slides/{slideId}/chunks/{chunkId}": {
+      "schema": "HtmlSlideChunk",
+      "description": "Ordered HTML content chunks for large slide decks (> 700 KB)"
     }
   }
 }

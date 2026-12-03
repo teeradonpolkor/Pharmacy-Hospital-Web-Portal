@@ -22,6 +22,7 @@ import {
   RosterAdminMonth,
   RosterConfig,
   CustomThaiHoliday,
+  HtmlSlide,
 } from './types/portal';
 import { Header } from './components/Header';
 import { SearchBarAndFilters } from './components/SearchBarAndFilters';
@@ -32,6 +33,7 @@ import { AdminManageModal } from './components/AdminManageModal';
 import { AppDetailModal } from './components/AppDetailModal';
 import { PublicRosterView } from './components/PublicRosterView';
 import { AdminRosterModal } from './components/AdminRosterModal';
+import { HtmlSlidesView } from './components/HtmlSlidesView';
 import { DynamicIcon } from './components/DynamicIcon';
 import {
   Layers,
@@ -41,6 +43,7 @@ import {
   CheckCircle,
   LayoutGrid,
   CalendarDays,
+  Presentation,
   Clock,
   Sun,
   Sunset,
@@ -73,6 +76,10 @@ import {
   deleteAdminRosterFromFirestore,
   saveThaiHolidayToFirestore,
   deleteThaiHolidayFromFirestore,
+  subscribeToHtmlSlides,
+  saveHtmlSlideToFirestore,
+  deleteHtmlSlideFromFirestore,
+  loadHtmlSlideFullContent,
   resetFirestoreToDefaults,
 } from './services/firebase';
 
@@ -147,9 +154,10 @@ export default function App() {
   const [adminRosters, setAdminRosters] = useState<RosterAdminMonth[]>([]);
   const [rosterConfig, setRosterConfig] = useState<RosterConfig>(INITIAL_ROSTER_CONFIG);
   const [customHolidays, setCustomHolidays] = useState<CustomThaiHoliday[]>([]);
+  const [htmlSlides, setHtmlSlides] = useState<HtmlSlide[]>([]);
 
   // UI & Navigation state
-  const [activeSection, setActiveSection] = useState<'apps' | 'roster'>('apps');
+  const [activeSection, setActiveSection] = useState<'apps' | 'roster' | 'slides'>('apps');
   const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState<boolean>(false);
   const [pendingPinTarget, setPendingPinTarget] = useState<'manage' | 'roster' | null>(null);
@@ -206,6 +214,10 @@ export default function App() {
       localStorage.setItem('hospital_portal_public_rosters', JSON.stringify(remoteRosters));
     });
 
+    const unsubHtmlSlides = subscribeToHtmlSlides((remoteSlides) => {
+      setHtmlSlides(remoteSlides);
+    });
+
     return () => {
       isMounted = false;
       unsubApps();
@@ -213,6 +225,7 @@ export default function App() {
       unsubAnn();
       unsubSettings();
       unsubPublicRosters();
+      unsubHtmlSlides();
     };
   }, []);
 
@@ -512,10 +525,10 @@ export default function App() {
 
             {/* Primary Apple-style Segmented Switcher */}
             <div className="pt-2 flex justify-center">
-              <div className="inline-flex p-1.5 rounded-2xl bg-white/75 backdrop-blur-md border border-[#1E223D]/12 shadow-sm">
+              <div className="inline-flex flex-wrap justify-center gap-1 p-1.5 rounded-2xl bg-white/75 backdrop-blur-md border border-[#1E223D]/12 shadow-sm">
                 <button
                   onClick={() => setActiveSection('apps')}
-                  className={`px-4 sm:px-6 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all ${
+                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
                     activeSection === 'apps'
                       ? 'bg-[#1E223D] text-white shadow-sm'
                       : 'text-[#4B5277] hover:text-[#1E223D]'
@@ -526,7 +539,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => setActiveSection('roster')}
-                  className={`px-4 sm:px-6 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all ${
+                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
                     activeSection === 'roster'
                       ? 'bg-[#F54F1B] text-white shadow-sm'
                       : 'text-[#4B5277] hover:text-[#1E223D]'
@@ -534,6 +547,17 @@ export default function App() {
                 >
                   <CalendarDays className="w-4 h-4" />
                   <span>ตารางเวรปฏิบัติงาน (เดือนต่อเดือน)</span>
+                </button>
+                <button
+                  onClick={() => setActiveSection('slides')}
+                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                    activeSection === 'slides'
+                      ? 'bg-[#1E223D] text-white shadow-sm'
+                      : 'text-[#4B5277] hover:text-[#1E223D]'
+                  }`}
+                >
+                  <Presentation className="w-4 h-4" />
+                  <span>สไลด์นำเสนอ HTML ({htmlSlides.length})</span>
                 </button>
               </div>
             </div>
@@ -783,7 +807,7 @@ export default function App() {
                 </section>
               )}
             </>
-          ) : (
+          ) : activeSection === 'roster' ? (
             /* Public Month-by-Month Roster View (Strictly NO pay rates or money) */
             <section>
               <PublicRosterView
@@ -794,6 +818,16 @@ export default function App() {
                   setPendingPinTarget('roster');
                   setIsPinModalOpen(true);
                 }}
+              />
+            </section>
+          ) : (
+            /* Open-Access HTML Slides Presentation Hub (NO PIN required) */
+            <section className="no-print">
+              <HtmlSlidesView
+                slides={htmlSlides}
+                onSaveSlide={saveHtmlSlideToFirestore}
+                onDeleteSlide={deleteHtmlSlideFromFirestore}
+                onLoadSlideContent={loadHtmlSlideFullContent}
               />
             </section>
           )}

@@ -146,6 +146,30 @@ service cloud.firestore {
         && isValidString(data.createdAt, 1, 64);
     }
 
+    function isValidHtmlSlide(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'htmlContent', 'byteSize', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'description', 'category', 'presenter', 'fileName', 'htmlContent', 'storageMode', 'chunkCount', 'byteSize', 'createdAt', 'updatedAt'])
+        && isValidString(data.id, 1, 128)
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.category, 1, 80)
+        && isValidString(data.htmlContent, 0, 850000)
+        && data.byteSize is number && data.byteSize >= 1 && data.byteSize <= 16000000
+        && isValidString(data.createdAt, 1, 64)
+        && isValidString(data.updatedAt, 1, 64)
+        && (!('description' in data) || isValidString(data.description, 0, 500))
+        && (!('presenter' in data) || isValidString(data.presenter, 0, 150))
+        && (!('fileName' in data) || isValidString(data.fileName, 0, 200))
+        && (!('storageMode' in data) || data.storageMode in ['inline', 'chunked'])
+        && (!('chunkCount' in data) || (data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 200));
+    }
+
+    function isValidHtmlSlideChunk(data) {
+      return data.keys().hasAll(['index', 'content'])
+        && data.keys().hasOnly(['index', 'content'])
+        && data.index is number && data.index >= 0 && data.index <= 200
+        && isValidString(data.content, 1, 300000);
+    }
+
     // Connection test document
     match /test/connection {
       allow get: if true;
@@ -221,6 +245,21 @@ service cloud.firestore {
       allow list: if true;
       allow create, update: if isValidId(holidayId) && isValidThaiHoliday(incoming());
       allow delete: if isValidId(holidayId);
+    }
+
+    // Open-access HTML slide presentations
+    match /html_slides/{slideId} {
+      allow get: if isValidId(slideId);
+      allow list: if true;
+      allow create, update: if isValidId(slideId) && isValidHtmlSlide(incoming());
+      allow delete: if isValidId(slideId);
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(slideId) && isValidId(chunkId) && exists(/databases/$(database)/documents/html_slides/$(slideId));
+        allow list: if true;
+        allow create, update: if isValidId(slideId) && isValidId(chunkId) && isValidHtmlSlideChunk(incoming()) && exists(/databases/$(database)/documents/html_slides/$(slideId));
+        allow delete: if isValidId(slideId) && isValidId(chunkId);
+      }
     }
   }
 }

@@ -26,6 +26,7 @@ import {
   RosterAdminMonth,
   RosterConfig,
   CustomThaiHoliday,
+  HtmlSlide,
 } from '../types/portal';
 import {
   INITIAL_APPS,
@@ -405,6 +406,24 @@ export function subscribeToThaiHolidays(
   );
 }
 
+// --- Open-Access HTML Slide Presentations Subscription (NO PIN required) ---
+export function subscribeToHtmlSlides(callback: (slides: HtmlSlide[]) => void) {
+  return onSnapshot(
+    collection(db, 'html_slides'),
+    (snapshot) => {
+      const items: HtmlSlide[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push(docSnap.data() as HtmlSlide);
+      });
+      items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      callback(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'html_slides');
+    }
+  );
+}
+
 // --- Portal Mutations ---
 export async function saveAppToFirestore(appItem: AppItem) {
   try {
@@ -530,6 +549,136 @@ export async function deleteThaiHolidayFromFirestore(holidayId: string) {
     await deleteDoc(doc(db, 'thai_holidays', holidayId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `thai_holidays/${holidayId}`);
+    throw err;
+  }
+}
+
+// --- Open-Access HTML Slide Mutations (NO PIN required, auto-chunks > 650 KB up to 15 MB) ---
+const SLIDE_INLINE_CHAR_LIMIT = 240000;
+const SLIDE_INLINE_BYTE_LIMIT = 650000;
+const SLIDE_CHUNK_CHAR_SIZE = 240000;
+
+export async function saveHtmlSlideToFirestore(slide: HtmlSlide) {
+  try {
+    const safeId = slide.id.slice(0, 128);
+    const chunksCol = collection(db, 'html_slides', safeId, 'chunks');
+    const shouldChunk =
+      slide.byteSize > SLIDE_INLINE_BYTE_LIMIT ||
+      slide.htmlContent.length > SLIDE_INLINE_CHAR_LIMIT;
+
+    if (!shouldChunk) {
+      // Clean up any stale chunks if an older version of this slide was chunked
+      const oldChunks = await getDocs(chunksCol);
+      if (!oldChunks.empty) {
+        const delBatch = writeBatch(db);
+        oldChunks.forEach((d) => delBatch.delete(d.ref));
+        await delBatch.commit();
+      }
+
+      const cleanPayload: HtmlSlide = {
+        id: safeId,
+        title: slide.title.trim().slice(0, 200),
+        description: (slide.description || '').trim().slice(0, 500),
+        category: slide.category.trim().slice(0, 80) || 'ทั่วไป',
+        presenter: (slide.presenter || '').trim().slice(0, 150),
+        fileName: (slide.fileName || '').trim().slice(0, 200),
+        htmlContent: slide.htmlContent,
+        storageMode: 'inline',
+        chunkCount: 0,
+        byteSize: slide.byteSize,
+        createdAt: slide.createdAt.slice(0, 64),
+        updatedAt: slide.updatedAt.slice(0, 64),
+      };
+      await setDoc(doc(db, 'html_slides', safeId), cleanPayload);
+      return;
+    }
+
+    // Split large HTML into Firestore-safe chunks
+    const chunks: string[] = [];
+    for (let i = 0; i < slide.htmlContent.length; i += SLIDE_CHUNK_CHAR_SIZE) {
+      chunks.push(slide.htmlContent.slice(i, i + SLIDE_CHUNK_CHAR_SIZE));
+    }
+
+    // Write parent metadata doc FIRST so subcollection security rule exists() passes
+    const metadataPayload: HtmlSlide = {
+      id: safeId,
+      title: slide.title.trim().slice(0, 200),
+      description: (slide.description || '').trim().slice(0, 500),
+      category: slide.category.trim().slice(0, 80) || 'ทั่วไป',
+      presenter: (slide.presenter || '').trim().slice(0, 150),
+      fileName: (slide.fileName || '').trim().slice(0, 200),
+      htmlContent: '',
+      storageMode: 'chunked',
+      chunkCount: chunks.length,
+      byteSize: slide.byteSize,
+      createdAt: slide.createdAt.slice(0, 64),
+      updatedAt: slide.updatedAt.slice(0, 64),
+    };
+    await setDoc(doc(db, 'html_slides', safeId), metadataPayload);
+
+    // Write chunks in batches of 8 to stay comfortably under Firestore's 10 MiB batch limit
+    const BATCH_SIZE = 8;
+    for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
+      const batch = writeBatch(db);
+      const sliceEnd = Math.min(start + BATCH_SIZE, chunks.length);
+      for (let idx = start; idx < sliceEnd; idx++) {
+        const chunkId = `chunk_${String(idx).padStart(4, '0')}`;
+        batch.set(doc(db, 'html_slides', safeId, 'chunks', chunkId), {
+          index: idx,
+          content: chunks[idx],
+        });
+      }
+      await batch.commit();
+    }
+
+    // Delete any leftover old chunks beyond the new chunkCount
+    const existingChunks = await getDocs(chunksCol);
+    const staleRefs = existingChunks.docs.filter((d) => {
+      const idx = (d.data() as { index?: number }).index;
+      return typeof idx !== 'number' || idx >= chunks.length;
+    });
+    for (let start = 0; start < staleRefs.length; start += 20) {
+      const cleanupBatch = writeBatch(db);
+      staleRefs.slice(start, start + 20).forEach((d) => cleanupBatch.delete(d.ref));
+      await cleanupBatch.commit();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `html_slides/${slide.id}`);
+    throw err;
+  }
+}
+
+export async function loadHtmlSlideFullContent(slide: HtmlSlide): Promise<string> {
+  if (slide.storageMode !== 'chunked' && slide.htmlContent) {
+    return slide.htmlContent;
+  }
+
+  try {
+    const chunksSnap = await getDocs(collection(db, 'html_slides', slide.id, 'chunks'));
+    const parts = chunksSnap.docs
+      .map((d) => d.data() as { index: number; content: string })
+      .sort((a, b) => a.index - b.index);
+    if (slide.chunkCount && parts.length < slide.chunkCount) {
+      throw new Error('Chunked slide content is incomplete');
+    }
+    return parts.map((p) => p.content).join('');
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `html_slides/${slide.id}/chunks`);
+    throw err;
+  }
+}
+
+export async function deleteHtmlSlideFromFirestore(slideId: string) {
+  try {
+    const chunksSnap = await getDocs(collection(db, 'html_slides', slideId, 'chunks'));
+    for (let start = 0; start < chunksSnap.docs.length; start += 20) {
+      const batch = writeBatch(db);
+      chunksSnap.docs.slice(start, start + 20).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    await deleteDoc(doc(db, 'html_slides', slideId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `html_slides/${slideId}`);
     throw err;
   }
 }

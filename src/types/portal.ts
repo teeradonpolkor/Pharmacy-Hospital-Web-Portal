@@ -119,3 +119,19 @@ export interface CustomThaiHoliday {
   category: ThaiHolidayCategory;
   createdAt: string;
 }
+
+export interface HtmlSlide {
+  id: string;
+  title: string;
+  description?: string;
+  category: string;
+  presenter?: string;
+  fileName?: string;
+  htmlContent: string;
+  storageMode?: 'inline' | 'chunked';
+  chunkCount?: number;
+  byteSize: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
