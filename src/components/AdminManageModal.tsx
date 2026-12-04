@@ -16,9 +16,19 @@ import {
   Sliders,
   Settings,
   Info,
+  ImagePlus,
+  Link2,
+  Pin,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { AppItem, Category, Announcement, PortalSettings, AppStatus } from '../types/portal';
 import { DynamicIcon, AVAILABLE_ICONS } from './DynamicIcon';
+import {
+  compressImageFile,
+  isSafeImageUrl,
+  MAX_ANNOUNCEMENT_IMAGES,
+} from '../utils/imageCompression';
 
 interface AdminManageModalProps {
   isOpen: boolean;
@@ -31,11 +41,13 @@ interface AdminManageModalProps {
   onDeleteApp: (id: string) => void;
   onAddCategory: (category: Category) => void;
   onSaveSettings: (settings: PortalSettings) => void;
-  onSaveAnnouncement: (announcement: Announcement) => void;
+  onSaveAnnouncement: (announcement: Announcement) => Promise<void> | void;
   onDeleteAnnouncement: (id: string) => void;
   onResetToDefaults: () => void;
   onImportData: (data: { apps?: AppItem[]; categories?: Category[]; announcements?: Announcement[]; settings?: PortalSettings }) => void;
   initialEditingApp?: AppItem | null;
+  initialTab?: 'apps' | 'app_form' | 'announcements' | 'settings';
+  initialEditingAnnouncement?: Announcement | null;
 }
 
 export const AdminManageModal: React.FC<AdminManageModalProps> = ({
@@ -54,6 +66,8 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
   onResetToDefaults,
   onImportData,
   initialEditingApp,
+  initialTab,
+  initialEditingAnnouncement,
 }) => {
   const [activeTab, setActiveTab] = useState<'apps' | 'app_form' | 'announcements' | 'settings'>('apps');
   
@@ -68,9 +82,18 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
   const [appStatus, setAppStatus] = useState<AppStatus>('online');
 
   // Announcement Form State
+  const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
   const [newAnnTitle, setNewAnnTitle] = useState('');
   const [newAnnContent, setNewAnnContent] = useState('');
   const [newAnnType, setNewAnnType] = useState<Announcement['type']>('info');
+  const [newAnnPinned, setNewAnnPinned] = useState<boolean>(false);
+  const [newAnnDate, setNewAnnDate] = useState<string>('');
+  const [newAnnImages, setNewAnnImages] = useState<string[]>([]);
+  const [annImageUrlInput, setAnnImageUrlInput] = useState('');
+  const [isCompressingAnnImages, setIsCompressingAnnImages] = useState(false);
+  const [isDraggingAnnImage, setIsDraggingAnnImage] = useState(false);
+  const [isSavingAnn, setIsSavingAnn] = useState(false);
+  const [annError, setAnnError] = useState('');
 
   // Settings State
   const [newPin, setNewPin] = useState(settings.pin);
@@ -83,8 +106,25 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
   const [newCatDesc, setNewCatDesc] = useState('');
   const [showAddCat, setShowAddCat] = useState(false);
 
-  // If initialEditingApp is passed, populate and switch tab
+  const annImageInputRef = React.useRef<HTMLInputElement | null>(null);
+  const annFormTopRef = React.useRef<HTMLDivElement | null>(null);
+
+  const resetAnnouncementForm = () => {
+    setEditingAnnId(null);
+    setNewAnnTitle('');
+    setNewAnnContent('');
+    setNewAnnType('info');
+    setNewAnnPinned(false);
+    setNewAnnDate('');
+    setNewAnnImages([]);
+    setAnnImageUrlInput('');
+    setAnnError('');
+  };
+
+  // Sync modal opening target tab or editing item
   React.useEffect(() => {
+    if (!isOpen) return;
+
     if (initialEditingApp) {
       setEditingAppId(initialEditingApp.id);
       setAppTitle(initialEditingApp.title);
@@ -95,8 +135,32 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
       setAppTag(initialEditingApp.tag || '');
       setAppStatus(initialEditingApp.status || 'online');
       setActiveTab('app_form');
+      return;
     }
-  }, [initialEditingApp]);
+
+    if (initialEditingAnnouncement) {
+      setEditingAnnId(initialEditingAnnouncement.id);
+      setNewAnnTitle(initialEditingAnnouncement.title);
+      setNewAnnContent(initialEditingAnnouncement.content || '');
+      setNewAnnType(initialEditingAnnouncement.type || 'info');
+      setNewAnnPinned(Boolean(initialEditingAnnouncement.isPinned));
+      setNewAnnDate(initialEditingAnnouncement.date || '');
+      setNewAnnImages(
+        (initialEditingAnnouncement.imageUrls || []).filter((url) => isSafeImageUrl(url))
+      );
+      setAnnImageUrlInput('');
+      setAnnError('');
+      setActiveTab('announcements');
+      return;
+    }
+
+    if (initialTab) {
+      if (initialTab === 'announcements') {
+        resetAnnouncementForm();
+      }
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialEditingApp, initialEditingAnnouncement, initialTab]);
 
   if (!isOpen) return null;
 
@@ -154,23 +218,120 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
     setActiveTab('apps');
   };
 
-  const handleSaveAnnouncement = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newAnnTitle.trim() || !newAnnContent.trim()) return;
+  const handleAnnouncementImageFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
 
-    const newAnn: Announcement = {
-      id: `ann-${Date.now()}`,
-      title: newAnnTitle.trim(),
-      content: newAnnContent.trim(),
-      date: new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }),
+    setAnnError('');
+    const remainingSlots = MAX_ANNOUNCEMENT_IMAGES - newAnnImages.length;
+    if (remainingSlots <= 0) {
+      setAnnError(`แนบรูปภาพได้สูงสุด ${MAX_ANNOUNCEMENT_IMAGES} รูปต่อประกาศ`);
+      return;
+    }
+
+    const selectedFiles = files.slice(0, remainingSlots);
+    setIsCompressingAnnImages(true);
+    try {
+      const compressed: string[] = [];
+      for (const file of selectedFiles) {
+        const dataUrl = await compressImageFile(file);
+        compressed.push(dataUrl);
+      }
+      setNewAnnImages((prev) => [...prev, ...compressed].slice(0, MAX_ANNOUNCEMENT_IMAGES));
+      if (files.length > remainingSlots) {
+        setAnnError(`เพิ่มได้อีก ${remainingSlots} รูป (สูงสุด ${MAX_ANNOUNCEMENT_IMAGES} รูปต่อประกาศ)`);
+      }
+    } catch (err) {
+      setAnnError(
+        err instanceof Error ? err.message : 'ไม่สามารถอัปโหลดรูปภาพได้ กรุณาลองใหม่อีกครั้ง'
+      );
+    } finally {
+      setIsCompressingAnnImages(false);
+    }
+  };
+
+  const handleAddAnnouncementImageUrl = () => {
+    setAnnError('');
+    const candidate = annImageUrlInput.trim();
+    if (!candidate) return;
+
+    if (newAnnImages.length >= MAX_ANNOUNCEMENT_IMAGES) {
+      setAnnError(`แนบรูปภาพได้สูงสุด ${MAX_ANNOUNCEMENT_IMAGES} รูปต่อประกาศ`);
+      return;
+    }
+
+    if (!isSafeImageUrl(candidate)) {
+      setAnnError('กรุณาใส่ลิงก์รูปภาพที่ขึ้นต้นด้วย https:// หรือ http:// ที่ถูกต้อง');
+      return;
+    }
+
+    setNewAnnImages((prev) => [...prev, candidate]);
+    setAnnImageUrlInput('');
+  };
+
+  const handleStartEditAnnouncement = (ann: Announcement) => {
+    setEditingAnnId(ann.id);
+    setNewAnnTitle(ann.title);
+    setNewAnnContent(ann.content || '');
+    setNewAnnType(ann.type || 'info');
+    setNewAnnPinned(Boolean(ann.isPinned));
+    setNewAnnDate(ann.date || '');
+    setNewAnnImages((ann.imageUrls || []).filter((url) => isSafeImageUrl(url)));
+    setAnnImageUrlInput('');
+    setAnnError('');
+    annFormTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleSaveAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAnnError('');
+
+    if (!newAnnTitle.trim()) {
+      setAnnError('กรุณาระบุหัวข้อประกาศ');
+      return;
+    }
+    if (!newAnnContent.trim() && newAnnImages.length === 0) {
+      setAnnError('กรุณากรอกรายละเอียดประกาศ หรือแนบรูปภาพอย่างน้อย 1 รูป');
+      return;
+    }
+
+    const totalPayloadBytes = new TextEncoder().encode(
+      JSON.stringify({
+        title: newAnnTitle.trim(),
+        content: newAnnContent.trim(),
+        imageUrls: newAnnImages,
+      })
+    ).length;
+
+    if (totalPayloadBytes > 920000) {
+      setAnnError('ขนาดข้อมูลรวมของรูปภาพในประกาศนี้ใหญ่เกินไป กรุณาลดจำนวนรูปภาพลง');
+      return;
+    }
+
+    const isEditing = Boolean(editingAnnId);
+    const annPayload: Announcement = {
+      id: editingAnnId || `ann-${Date.now()}`,
+      title: newAnnTitle.trim().slice(0, 200),
+      content: newAnnContent.trim().slice(0, 2000),
+      date:
+        isEditing && newAnnDate
+          ? newAnnDate
+          : new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }),
       type: newAnnType,
-      isPinned: false,
+      isPinned: newAnnPinned,
+      imageUrls: newAnnImages.slice(0, MAX_ANNOUNCEMENT_IMAGES),
     };
 
-    onSaveAnnouncement(newAnn);
-    setNewAnnTitle('');
-    setNewAnnContent('');
-    showNotification('เพิ่มประกาศเรียบร้อยแล้ว');
+    setIsSavingAnn(true);
+    try {
+      await onSaveAnnouncement(annPayload);
+      resetAnnouncementForm();
+      showNotification(isEditing ? 'บันทึกการแก้ไขประกาศเรียบร้อยแล้ว' : 'เพิ่มประกาศเรียบร้อยแล้ว');
+    } catch {
+      setAnnError('เกิดข้อผิดพลาดในการบันทึกประกาศ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsSavingAnn(false);
+    }
   };
 
   const handleSaveSettingsSubmit = (e: React.FormEvent) => {
@@ -613,29 +774,55 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
 
           {/* TAB 3: ANNOUNCEMENTS */}
           {activeTab === 'announcements' && (
-            <div className="space-y-6">
-              <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-3 shadow-xs">
-                <h4 className="text-sm font-bold text-[#1E223D] flex items-center gap-2">
-                  <Plus className="w-4 h-4 text-[#F54F1B]" />
-                  <span>เพิ่มข้อความประกาศ / บันทึกด่วน</span>
-                </h4>
-                <form onSubmit={handleSaveAnnouncement} className="space-y-3">
+            <div ref={annFormTopRef} className="space-y-6">
+              <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-4 shadow-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-[#1E223D] flex items-center gap-2">
+                    {editingAnnId ? (
+                      <Edit2 className="w-4 h-4 text-[#F54F1B]" />
+                    ) : (
+                      <Plus className="w-4 h-4 text-[#F54F1B]" />
+                    )}
+                    <span>
+                      {editingAnnId ? 'แก้ไขข้อความ / รูปภาพประกาศ' : 'เพิ่มข้อความประกาศ / แนบรูปภาพ'}
+                    </span>
+                  </h4>
+                  {editingAnnId && (
+                    <button
+                      type="button"
+                      onClick={resetAnnouncementForm}
+                      className="text-xs font-semibold text-[#4B5277] hover:text-[#1E223D]"
+                    >
+                      ยกเลิกการแก้ไข
+                    </button>
+                  )}
+                </div>
+
+                {annError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{annError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveAnnouncement} className="space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="sm:col-span-2">
                       <input
                         type="text"
                         required
+                        maxLength={200}
                         value={newAnnTitle}
                         onChange={(e) => setNewAnnTitle(e.target.value)}
-                        placeholder="หัวข้อประกาศ เช่น ปรับเปลี่ยนเวลาเบิกยา"
-                        className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-[#1E223D] text-xs outline-none focus:border-[#F54F1B]"
+                        placeholder="หัวข้อประกาศ เช่น งานฉลองปีใหม่ 2570 หรือปรับเปลี่ยนเวลาเบิกยา"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#1E223D]/15 text-[#1E223D] text-xs sm:text-sm outline-none focus:border-[#F54F1B]"
                       />
                     </div>
                     <div>
                       <select
                         value={newAnnType}
                         onChange={(e) => setNewAnnType(e.target.value as Announcement['type'])}
-                        className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-[#1E223D] text-xs outline-none"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#1E223D]/15 text-[#1E223D] text-xs sm:text-sm outline-none"
                       >
                         <option value="info">ประกาศทั่วไป (Info)</option>
                         <option value="urgent">แจ้งเตือนเร่งด่วน (Urgent)</option>
@@ -643,27 +830,175 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
                       </select>
                     </div>
                   </div>
+
                   <textarea
                     rows={2}
-                    required
+                    maxLength={2000}
                     value={newAnnContent}
                     onChange={(e) => setNewAnnContent(e.target.value)}
-                    placeholder="รายละเอียดประกาศหรือข้อความแจ้งทีมงาน..."
-                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-[#1E223D] text-xs outline-none focus:border-[#F54F1B]"
+                    placeholder="รายละเอียดประกาศหรือข้อความแจ้งทีมงาน (ถ้าแนบรูปโปสเตอร์ที่มีข้อความครบแล้ว เว้นว่างได้)"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#1E223D]/15 text-[#1E223D] text-xs sm:text-sm outline-none focus:border-[#F54F1B]"
                   />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>เผยแพร่ประกาศ</span>
-                  </button>
+
+                  {/* Image Attachment Zone */}
+                  <div className="p-3.5 rounded-xl bg-white border border-[#1E223D]/12 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-[#1E223D] flex items-center gap-1.5">
+                        <ImagePlus className="w-4 h-4 text-[#F54F1B]" />
+                        <span>รูปภาพประกอบประกาศ ({newAnnImages.length}/{MAX_ANNOUNCEMENT_IMAGES} รูป)</span>
+                      </span>
+                      <span className="text-[11px] text-[#4B5277]">
+                        รองรับ JPG, PNG, WebP (ปรับขนาดให้อัตโนมัติคมชัดสแกน QR ได้)
+                      </span>
+                    </div>
+
+                    {/* Dropzone & Upload Trigger */}
+                    {newAnnImages.length < MAX_ANNOUNCEMENT_IMAGES && (
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDraggingAnnImage(true);
+                        }}
+                        onDragLeave={() => setIsDraggingAnnImage(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDraggingAnnImage(false);
+                          if (e.dataTransfer.files?.length) {
+                            handleAnnouncementImageFiles(e.dataTransfer.files);
+                          }
+                        }}
+                        onClick={() => !isCompressingAnnImages && annImageInputRef.current?.click()}
+                        className={`p-4 rounded-xl border-2 border-dashed text-center cursor-pointer transition-colors ${
+                          isDraggingAnnImage
+                            ? 'border-[#F54F1B] bg-[#FFF5F2]'
+                            : 'border-[#1E223D]/20 bg-[#F9F5EE] hover:border-[#F54F1B]/60'
+                        }`}
+                      >
+                        <input
+                          ref={annImageInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            if (e.target.files?.length) {
+                              handleAnnouncementImageFiles(e.target.files);
+                              e.target.value = '';
+                            }
+                          }}
+                        />
+                        {isCompressingAnnImages ? (
+                          <div className="flex items-center justify-center gap-2 text-xs font-semibold text-[#F54F1B] py-1">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>กำลังปรับขนาดรูปภาพให้เหมาะสม...</span>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <p className="text-xs font-semibold text-[#1E223D]">
+                              คลิกเพื่อเลือกรูปภาพ หรือลากไฟล์รูปโปสเตอร์มาวางที่นี่
+                            </p>
+                            <p className="text-[11px] text-[#4B5277]">
+                              เลือกได้พร้อมกันหลายรูป (ไม่เกิน {MAX_ANNOUNCEMENT_IMAGES} รูปต่อประกาศ)
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Optional URL Input */}
+                    {newAnnImages.length < MAX_ANNOUNCEMENT_IMAGES && (
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <Link2 className="w-3.5 h-3.5 text-[#4B5277] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={annImageUrlInput}
+                            onChange={(e) => setAnnImageUrlInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddAnnouncementImageUrl();
+                              }
+                            }}
+                            placeholder="หรือวางลิงก์รูปภาพ (https://...)"
+                            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#F9F5EE] border border-[#1E223D]/12 text-xs text-[#1E223D] outline-none focus:border-[#F54F1B]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddAnnouncementImageUrl}
+                          className="px-3 py-1.5 rounded-lg bg-[#1E223D] hover:bg-[#2A3159] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          เพิ่มลิงก์รูป
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Preview Thumbnails */}
+                    {newAnnImages.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                        {newAnnImages.map((imgUrl, idx) => (
+                          <div
+                            key={`${idx}-${imgUrl.slice(0, 32)}`}
+                            className="relative group rounded-xl overflow-hidden border border-[#1E223D]/15 bg-[#F9F5EE] aspect-[3/4]"
+                          >
+                            <img
+                              src={imgUrl}
+                              alt={`ตัวอย่างรูปภาพประกาศ ${idx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-contain p-1"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewAnnImages((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="absolute top-1.5 right-1.5 p-1 rounded-full bg-[#1E223D]/85 hover:bg-rose-600 text-white shadow-sm transition-colors"
+                              title="ลบรูปนี้"
+                              aria-label={`ลบรูปที่ ${idx + 1}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Pin Toggle + Submit */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-[#1E223D] select-none">
+                      <input
+                        type="checkbox"
+                        checked={newAnnPinned}
+                        onChange={(e) => setNewAnnPinned(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#F54F1B] cursor-pointer"
+                      />
+                      <Pin className="w-3.5 h-3.5 text-[#F54F1B]" />
+                      <span>ปักหมุดประกาศไว้ด้านบนสุด</span>
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={isSavingAnn || isCompressingAnnImages}
+                      className="px-4 py-2 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs whitespace-nowrap shrink-0"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>
+                        {isSavingAnn
+                          ? 'กำลังบันทึก...'
+                          : editingAnnId
+                          ? 'บันทึกการแก้ไขประกาศ'
+                          : 'เผยแพร่ประกาศ'}
+                      </span>
+                    </button>
+                  </div>
                 </form>
               </div>
 
               {/* Existing Announcements */}
               <div className="space-y-2.5">
-                <h4 className="text-xs font-bold text-[#F54F1B] uppercase tracking-wider">
+                <h4 className="text-xs font-bold text-[#F54F1B] tracking-wider">
                   ประกาศที่กำลังแสดงอยู่ในปัจจุบัน ({announcements.length})
                 </h4>
                 {announcements.map((ann) => (
@@ -671,24 +1006,66 @@ export const AdminManageModal: React.FC<AdminManageModalProps> = ({
                     key={ann.id}
                     className="p-3.5 rounded-xl bg-[#F4EFE6] border border-[#1E223D]/10 flex items-start justify-between gap-3 shadow-2xs"
                   >
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-[#1E223D]">{ann.title}</span>
+                        {ann.isPinned && (
+                          <span className="text-[10px] font-semibold text-[#F54F1B] inline-flex items-center gap-0.5">
+                            <Pin className="w-2.5 h-2.5" />
+                            <span>ปักหมุด</span>
+                          </span>
+                        )}
                         <span className="text-[10px] text-[#4B5277]">· {ann.date}</span>
+                        {ann.imageUrls && ann.imageUrls.length > 0 && (
+                          <span className="text-[10px] font-semibold text-[#1E223D]">
+                            · แนบ {ann.imageUrls.length} รูปภาพ
+                          </span>
+                        )}
                       </div>
-                      <p className="text-xs text-[#4B5277] leading-relaxed">{ann.content}</p>
+                      {ann.content && (
+                        <p className="text-xs text-[#4B5277] leading-relaxed">{ann.content}</p>
+                      )}
+                      {ann.imageUrls && ann.imageUrls.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {ann.imageUrls.map((url, idx) =>
+                            isSafeImageUrl(url) ? (
+                              <img
+                                key={idx}
+                                src={url}
+                                alt={`${ann.title} รูปที่ ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="w-12 h-16 rounded-lg object-cover border border-[#1E223D]/15 bg-white"
+                              />
+                            ) : null
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <button
-                      onClick={() => {
-                        if (confirm('ยืนยันลบประกาศนี้?')) {
-                          onDeleteAnnouncement(ann.id);
-                          showNotification('ลบประกาศสำเร็จ');
-                        }
-                      }}
-                      className="p-1.5 rounded-lg text-[#4B5277] hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditAnnouncement(ann)}
+                        className="p-1.5 rounded-lg text-[#4B5277] hover:text-[#1E223D] hover:bg-white transition-colors"
+                        title="แก้ไขประกาศหรือเพิ่มรูปภาพ"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm('ยืนยันลบประกาศนี้?')) {
+                            if (editingAnnId === ann.id) resetAnnouncementForm();
+                            onDeleteAnnouncement(ann.id);
+                            showNotification('ลบประกาศสำเร็จ');
+                          }
+                        }}
+                        className="p-1.5 rounded-lg text-[#4B5277] hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        title="ลบประกาศ"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

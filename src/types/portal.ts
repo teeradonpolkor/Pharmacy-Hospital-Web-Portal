@@ -30,6 +30,7 @@ export interface Announcement {
   date: string;
   type: 'urgent' | 'info' | 'update';
   isPinned?: boolean;
+  imageUrls?: string[];
 }
 
 export interface PortalSettings {
@@ -135,3 +136,22 @@ export interface HtmlSlide {
   updatedAt: string;
 }
 
+export type OutreachCategory = 'herbal_unit' | 'shoe_fitting' | 'one_day_care' | 'other';
+export type OutreachStatus = 'pending_date' | 'scheduled' | 'completed' | 'rescheduled';
+
+export interface OutreachActivity {
+  id: string;
+  monthKey: string; // "YYYY-MM"
+  yearAD: number;
+  month: number; // 1..12
+  category: OutreachCategory;
+  title: string;
+  dateISO?: string; // "YYYY-MM-DD" or ""
+  dateLabel: string; // e.g. "15 ธ.ค. 2569" or "ยังไม่ระบุวัน"
+  location: string;
+  staffNames: string[];
+  status: OutreachStatus;
+  note?: string;
+  order: number;
+  updatedAt: string;
+}

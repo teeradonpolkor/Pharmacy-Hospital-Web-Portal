@@ -23,7 +23,9 @@ import {
   RosterConfig,
   CustomThaiHoliday,
   HtmlSlide,
+  OutreachActivity,
 } from './types/portal';
+import { INITIAL_OUTREACH_ACTIVITIES } from './data/outreachData';
 import { Header } from './components/Header';
 import { SearchBarAndFilters } from './components/SearchBarAndFilters';
 import { AnnouncementsBanner } from './components/AnnouncementsBanner';
@@ -34,6 +36,7 @@ import { AppDetailModal } from './components/AppDetailModal';
 import { PublicRosterView } from './components/PublicRosterView';
 import { AdminRosterModal } from './components/AdminRosterModal';
 import { HtmlSlidesView } from './components/HtmlSlidesView';
+import { OutreachScheduleView } from './components/OutreachScheduleView';
 import { DynamicIcon } from './components/DynamicIcon';
 import {
   Layers,
@@ -44,6 +47,7 @@ import {
   LayoutGrid,
   CalendarDays,
   Presentation,
+  MapPin,
   Clock,
   Sun,
   Sunset,
@@ -80,6 +84,10 @@ import {
   saveHtmlSlideToFirestore,
   deleteHtmlSlideFromFirestore,
   loadHtmlSlideFullContent,
+  subscribeToOutreachActivities,
+  saveOutreachActivityToFirestore,
+  deleteOutreachActivityFromFirestore,
+  resetOutreachActivitiesToDefaults,
   resetFirestoreToDefaults,
 } from './services/firebase';
 
@@ -155,16 +163,39 @@ export default function App() {
   const [rosterConfig, setRosterConfig] = useState<RosterConfig>(INITIAL_ROSTER_CONFIG);
   const [customHolidays, setCustomHolidays] = useState<CustomThaiHoliday[]>([]);
   const [htmlSlides, setHtmlSlides] = useState<HtmlSlide[]>([]);
+  const [outreachActivities, setOutreachActivities] = useState<OutreachActivity[]>(
+    INITIAL_OUTREACH_ACTIVITIES
+  );
 
   // UI & Navigation state
-  const [activeSection, setActiveSection] = useState<'apps' | 'roster' | 'slides'>('apps');
+  const [activeSection, setActiveSection] = useState<'apps' | 'roster' | 'outreach' | 'slides'>('apps');
   const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState<boolean>(false);
   const [pendingPinTarget, setPendingPinTarget] = useState<'manage' | 'roster' | null>(null);
   const [isManageModalOpen, setIsManageModalOpen] = useState<boolean>(false);
+  const [manageModalInitialTab, setManageModalInitialTab] = useState<
+    'apps' | 'app_form' | 'announcements' | 'settings'
+  >('apps');
+  const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | null>(null);
   const [isRosterAdminOpen, setIsRosterAdminOpen] = useState<boolean>(false);
   const [selectedAppForDetail, setSelectedAppForDetail] = useState<AppItem | null>(null);
   const [editingApp, setEditingApp] = useState<AppItem | null>(null);
+
+  const persistAnnouncementsSafely = (items: Announcement[]) => {
+    try {
+      localStorage.setItem('hospital_portal_announcements', JSON.stringify(items));
+    } catch {
+      try {
+        const stripped = items.map((ann) => ({
+          ...ann,
+          imageUrls: (ann.imageUrls || []).filter((u) => !u.startsWith('data:')),
+        }));
+        localStorage.setItem('hospital_portal_announcements', JSON.stringify(stripped));
+      } catch {
+        // Ignore storage quota issues; Firestore remains primary store
+      }
+    }
+  };
 
   // Filter & Search state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -175,9 +206,13 @@ export default function App() {
   useEffect(() => {
     let isMounted = true;
     (async () => {
-      const connected = await testFirestoreConnection();
-      if (connected && isMounted) {
-        await seedInitialDataIfEmpty();
+      try {
+        const connected = await testFirestoreConnection();
+        if (connected && isMounted) {
+          await seedInitialDataIfEmpty();
+        }
+      } catch {
+        // Error details are already logged by handleFirestoreError
       }
     })();
 
@@ -198,7 +233,7 @@ export default function App() {
     const unsubAnn = subscribeToAnnouncements((remoteAnn) => {
       if (remoteAnn) {
         setAnnouncements(remoteAnn);
-        localStorage.setItem('hospital_portal_announcements', JSON.stringify(remoteAnn));
+        persistAnnouncementsSafely(remoteAnn);
       }
     });
 
@@ -218,6 +253,14 @@ export default function App() {
       setHtmlSlides(remoteSlides);
     });
 
+    let hasLoadedRemoteOutreach = false;
+    const unsubOutreach = subscribeToOutreachActivities((remoteActivities) => {
+      if (remoteActivities.length > 0 || hasLoadedRemoteOutreach) {
+        hasLoadedRemoteOutreach = true;
+        setOutreachActivities(remoteActivities);
+      }
+    });
+
     return () => {
       isMounted = false;
       unsubApps();
@@ -226,6 +269,7 @@ export default function App() {
       unsubSettings();
       unsubPublicRosters();
       unsubHtmlSlides();
+      unsubOutreach();
     };
   }, []);
 
@@ -276,7 +320,7 @@ export default function App() {
   }, [categories]);
 
   useEffect(() => {
-    localStorage.setItem('hospital_portal_announcements', JSON.stringify(announcements));
+    persistAnnouncementsSafely(announcements);
   }, [announcements]);
 
   useEffect(() => {
@@ -318,9 +362,15 @@ export default function App() {
     await saveCategoryToFirestore(newCat);
   };
 
-  const handleSaveAnnouncement = async (newAnn: Announcement) => {
-    setAnnouncements((prev) => [newAnn, ...prev]);
-    await saveAnnouncementToFirestore(newAnn);
+  const handleSaveAnnouncement = async (savedAnn: Announcement) => {
+    setAnnouncements((prev) => {
+      const exists = prev.some((a) => a.id === savedAnn.id);
+      if (exists) {
+        return prev.map((a) => (a.id === savedAnn.id ? savedAnn : a));
+      }
+      return [savedAnn, ...prev];
+    });
+    await saveAnnouncementToFirestore(savedAnn);
   };
 
   const handleDeleteAnnouncement = async (id: string) => {
@@ -372,12 +422,16 @@ export default function App() {
   };
 
   const handleEditAppTrigger = (app: AppItem) => {
+    setEditingAnnouncement(null);
     setEditingApp(app);
+    setManageModalInitialTab('app_form');
     setIsManageModalOpen(true);
   };
 
   const handleOpenAddNewApp = () => {
+    setEditingAnnouncement(null);
     setEditingApp(null);
+    setManageModalInitialTab('app_form');
     setIsManageModalOpen(true);
   };
 
@@ -487,6 +541,8 @@ export default function App() {
             onLockAdmin={handleLockAdmin}
             onOpenManageModal={() => {
               setEditingApp(null);
+              setEditingAnnouncement(null);
+              setManageModalInitialTab('apps');
               setIsManageModalOpen(true);
             }}
             onOpenAddNewApp={handleOpenAddNewApp}
@@ -547,6 +603,17 @@ export default function App() {
                 >
                   <CalendarDays className="w-4 h-4" />
                   <span>ตารางเวรปฏิบัติงาน (เดือนต่อเดือน)</span>
+                </button>
+                <button
+                  onClick={() => setActiveSection('outreach')}
+                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                    activeSection === 'outreach'
+                      ? 'bg-[#F54F1B] text-white shadow-sm'
+                      : 'text-[#4B5277] hover:text-[#1E223D]'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                  <span>ตารางเวรออกหน่วย ({outreachActivities.length})</span>
                 </button>
                 <button
                   onClick={() => setActiveSection('slides')}
@@ -680,6 +747,14 @@ export default function App() {
                   isAdminUnlocked={isAdminUnlocked}
                   onAddAnnouncement={() => {
                     setEditingApp(null);
+                    setEditingAnnouncement(null);
+                    setManageModalInitialTab('announcements');
+                    setIsManageModalOpen(true);
+                  }}
+                  onEditAnnouncement={(ann) => {
+                    setEditingApp(null);
+                    setEditingAnnouncement(ann);
+                    setManageModalInitialTab('announcements');
                     setIsManageModalOpen(true);
                   }}
                   onDeleteAnnouncement={handleDeleteAnnouncement}
@@ -820,6 +895,16 @@ export default function App() {
                 }}
               />
             </section>
+          ) : activeSection === 'outreach' ? (
+            /* Editable Wellness Center & Outreach Shift Duty Plan */
+            <section className="no-print">
+              <OutreachScheduleView
+                activities={outreachActivities}
+                onSaveActivity={saveOutreachActivityToFirestore}
+                onDeleteActivity={deleteOutreachActivityFromFirestore}
+                onResetDefaults={resetOutreachActivitiesToDefaults}
+              />
+            </section>
           ) : (
             /* Open-Access HTML Slides Presentation Hub (NO PIN required) */
             <section className="no-print">
@@ -905,6 +990,7 @@ export default function App() {
           onClose={() => {
             setIsManageModalOpen(false);
             setEditingApp(null);
+            setEditingAnnouncement(null);
           }}
           apps={apps}
           categories={categories}
@@ -919,6 +1005,8 @@ export default function App() {
           onResetToDefaults={handleResetToDefaults}
           onImportData={handleImportData}
           initialEditingApp={editingApp}
+          initialTab={manageModalInitialTab}
+          initialEditingAnnouncement={editingAnnouncement}
         />
 
         {/* 3. App Detail Modal */}

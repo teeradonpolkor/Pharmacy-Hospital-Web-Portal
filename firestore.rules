@@ -53,13 +53,24 @@ service cloud.firestore {
 
     function isValidAnnouncement(data) {
       return data.keys().hasAll(['id', 'title', 'content', 'type'])
-        && data.keys().hasOnly(['id', 'title', 'content', 'date', 'type', 'isPinned'])
+        && data.keys().hasOnly(['id', 'title', 'content', 'date', 'type', 'isPinned', 'imageUrls'])
         && isValidString(data.id, 1, 128)
         && isValidString(data.title, 1, 200)
-        && isValidString(data.content, 1, 2000)
+        && isValidString(data.content, 0, 2000)
         && data.type in ['urgent', 'info', 'update']
         && (!('date' in data) || isValidString(data.date, 0, 50))
-        && (!('isPinned' in data) || data.isPinned is bool);
+        && (!('isPinned' in data) || data.isPinned is bool)
+        && (!('imageUrls' in data) || (
+          data.imageUrls is list
+          && data.imageUrls.size() <= 4
+          && (data.imageUrls.size() == 0 || (
+            isValidString(data.imageUrls[0], 1, 300000)
+            && (data.imageUrls.size() < 2 || isValidString(data.imageUrls[1], 1, 300000))
+            && (data.imageUrls.size() < 3 || isValidString(data.imageUrls[2], 1, 300000))
+            && (data.imageUrls.size() < 4 || isValidString(data.imageUrls[3], 1, 300000))
+          ))
+        ))
+        && (data.content.size() >= 1 || ('imageUrls' in data && data.imageUrls is list && data.imageUrls.size() >= 1));
     }
 
     function isValidPortalSettings(data) {
@@ -170,6 +181,27 @@ service cloud.firestore {
         && isValidString(data.content, 1, 300000);
     }
 
+    function isValidOutreachActivity(data) {
+      return data.keys().hasAll(['id', 'monthKey', 'yearAD', 'month', 'category', 'title', 'dateLabel', 'location', 'staffNames', 'status', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'monthKey', 'yearAD', 'month', 'category', 'title', 'dateISO', 'dateLabel', 'location', 'staffNames', 'status', 'note', 'order', 'updatedAt'])
+        && isValidString(data.id, 1, 128)
+        && isValidString(data.monthKey, 7, 16)
+        && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.yearAD is number && data.yearAD >= 2000 && data.yearAD <= 2200
+        && data.month is number && data.month >= 1 && data.month <= 12
+        && data.category in ['herbal_unit', 'shoe_fitting', 'one_day_care', 'other']
+        && isValidString(data.title, 1, 200)
+        && (!('dateISO' in data) || isValidString(data.dateISO, 0, 16))
+        && isValidString(data.dateLabel, 1, 100)
+        && isValidString(data.location, 0, 200)
+        && data.staffNames is list && data.staffNames.size() <= 20
+        && (data.staffNames.size() == 0 || data.staffNames[0] is string)
+        && data.status in ['pending_date', 'scheduled', 'completed', 'rescheduled']
+        && (!('note' in data) || isValidString(data.note, 0, 500))
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && isValidString(data.updatedAt, 1, 64);
+    }
+
     // Connection test document
     match /test/connection {
       allow get: if true;
@@ -260,6 +292,14 @@ service cloud.firestore {
         allow create, update: if isValidId(slideId) && isValidId(chunkId) && isValidHtmlSlideChunk(incoming()) && exists(/databases/$(database)/documents/html_slides/$(slideId));
         allow delete: if isValidId(slideId) && isValidId(chunkId);
       }
+    }
+
+    // Wellness Center & Outreach Shift Duty Plan
+    match /outreach_activities/{activityId} {
+      allow get: if isValidId(activityId);
+      allow list: if true;
+      allow create, update: if isValidId(activityId) && isValidOutreachActivity(incoming());
+      allow delete: if isValidId(activityId);
     }
   }
 }

@@ -123,6 +123,10 @@
         "isPinned": {
           "type": "boolean",
           "description": "Pinned status"
+        },
+        "imageUrls": {
+          "type": "array",
+          "description": "Optional attached announcement poster or notice image URLs or compressed data URIs (max 4)"
         }
       },
       "required": ["id", "title", "content", "type"]
@@ -478,6 +482,81 @@
         }
       },
       "required": ["index", "content"]
+    },
+    "OutreachActivity": {
+      "title": "OutreachActivity",
+      "description": "Wellness center and outreach shift duty plan item",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique outreach activity ID",
+          "maxLength": 128
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Month key in YYYY-MM format",
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "maxLength": 16
+        },
+        "yearAD": {
+          "type": "number",
+          "description": "Gregorian year"
+        },
+        "month": {
+          "type": "number",
+          "description": "Month number 1-12"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["herbal_unit", "shoe_fitting", "one_day_care", "other"],
+          "description": "Activity category"
+        },
+        "title": {
+          "type": "string",
+          "description": "Activity title",
+          "maxLength": 200
+        },
+        "dateISO": {
+          "type": "string",
+          "description": "Optional exact ISO date YYYY-MM-DD",
+          "maxLength": 16
+        },
+        "dateLabel": {
+          "type": "string",
+          "description": "Display date label in Thai",
+          "maxLength": 100
+        },
+        "location": {
+          "type": "string",
+          "description": "Outreach location or Wellness center",
+          "maxLength": 200
+        },
+        "staffNames": {
+          "type": "array",
+          "description": "Assigned pharmacy staff names (max 20)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_date", "scheduled", "completed", "rescheduled"],
+          "description": "Execution status"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional remark or notes",
+          "maxLength": 500
+        },
+        "order": {
+          "type": "number",
+          "description": "Display order within month"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last update ISO timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "monthKey", "yearAD", "month", "category", "title", "dateLabel", "location", "staffNames", "status", "order", "updatedAt"]
     }
   },
   "firestore": {
@@ -524,6 +603,10 @@
     "/html_slides/{slideId}/chunks/{chunkId}": {
       "schema": "HtmlSlideChunk",
       "description": "Ordered HTML content chunks for large slide decks (> 700 KB)"
+    },
+    "/outreach_activities/{activityId}": {
+      "schema": "OutreachActivity",
+      "description": "Wellness center and outreach shift duty activities"
     }
   }
 }

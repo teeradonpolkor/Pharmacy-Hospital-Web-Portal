@@ -27,6 +27,7 @@ import {
   RosterConfig,
   CustomThaiHoliday,
   HtmlSlide,
+  OutreachActivity,
 } from '../types/portal';
 import {
   INITIAL_APPS,
@@ -43,6 +44,7 @@ import {
   INITIAL_ROSTER_CONFIG,
   stripSecretRatesToPublic,
 } from '../data/rosterData';
+import { INITIAL_OUTREACH_ACTIVITIES } from '../data/outreachData';
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
@@ -197,6 +199,16 @@ export async function seedInitialDataIfEmpty() {
     const configSnap = await getDocs(collection(db, 'roster_config'));
     if (configSnap.empty) {
       await setDoc(doc(db, 'roster_config', 'default'), INITIAL_ROSTER_CONFIG);
+    }
+
+    // Seed Wellness Center & Outreach Shift Plan if empty
+    const outreachSnap = await getDocs(collection(db, 'outreach_activities'));
+    if (outreachSnap.empty) {
+      const outreachBatch = writeBatch(db);
+      INITIAL_OUTREACH_ACTIVITIES.forEach((item) => {
+        outreachBatch.set(doc(db, 'outreach_activities', item.id), item);
+      });
+      await outreachBatch.commit();
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'seed');
@@ -454,7 +466,22 @@ export async function saveCategoryToFirestore(category: Category) {
 
 export async function saveAnnouncementToFirestore(announcement: Announcement) {
   try {
-    await setDoc(doc(db, 'announcements', announcement.id), announcement, { merge: true });
+    const cleanImages = (announcement.imageUrls || [])
+      .map((u) => u.trim())
+      .filter((u) => u.length > 0)
+      .slice(0, 4);
+
+    const payload: Announcement = {
+      id: announcement.id.slice(0, 128),
+      title: announcement.title.trim().slice(0, 200),
+      content: (announcement.content || '').trim().slice(0, 2000),
+      date: (announcement.date || '').trim().slice(0, 50),
+      type: announcement.type,
+      isPinned: Boolean(announcement.isPinned),
+      imageUrls: cleanImages,
+    };
+
+    await setDoc(doc(db, 'announcements', payload.id), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `announcements/${announcement.id}`);
     throw err;
@@ -708,3 +735,83 @@ export async function resetFirestoreToDefaults() {
 
   await batch.commit();
 }
+
+// --- Wellness Center & Outreach Schedule ---
+export function subscribeToOutreachActivities(
+  callback: (activities: OutreachActivity[]) => void
+) {
+  return onSnapshot(
+    collection(db, 'outreach_activities'),
+    (snapshot) => {
+      const items: OutreachActivity[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push(docSnap.data() as OutreachActivity);
+      });
+      items.sort((a, b) => {
+        const monthCmp = a.monthKey.localeCompare(b.monthKey);
+        if (monthCmp !== 0) return monthCmp;
+        const orderCmp = (a.order ?? 0) - (b.order ?? 0);
+        if (orderCmp !== 0) return orderCmp;
+        return (a.dateISO || '').localeCompare(b.dateISO || '');
+      });
+      callback(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'outreach_activities');
+    }
+  );
+}
+
+export async function saveOutreachActivityToFirestore(activity: OutreachActivity) {
+  try {
+    const safeId = activity.id.slice(0, 128);
+    const payload: OutreachActivity = {
+      id: safeId,
+      monthKey: activity.monthKey.slice(0, 16),
+      yearAD: activity.yearAD,
+      month: activity.month,
+      category: activity.category,
+      title: activity.title.trim().slice(0, 200),
+      dateISO: (activity.dateISO || '').trim().slice(0, 16),
+      dateLabel: (activity.dateLabel || 'ยังไม่ระบุวัน').trim().slice(0, 100),
+      location: (activity.location || '').trim().slice(0, 200),
+      staffNames: (activity.staffNames || [])
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+        .slice(0, 20),
+      status: activity.status,
+      note: (activity.note || '').trim().slice(0, 500),
+      order: activity.order ?? 1,
+      updatedAt: activity.updatedAt.slice(0, 64),
+    };
+    await setDoc(doc(db, 'outreach_activities', safeId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `outreach_activities/${activity.id}`);
+    throw err;
+  }
+}
+
+export async function deleteOutreachActivityFromFirestore(activityId: string) {
+  try {
+    await deleteDoc(doc(db, 'outreach_activities', activityId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `outreach_activities/${activityId}`);
+    throw err;
+  }
+}
+
+export async function resetOutreachActivitiesToDefaults() {
+  try {
+    const existing = await getDocs(collection(db, 'outreach_activities'));
+    const batch = writeBatch(db);
+    existing.forEach((d) => batch.delete(d.ref));
+    INITIAL_OUTREACH_ACTIVITIES.forEach((item) => {
+      batch.set(doc(db, 'outreach_activities', item.id), item);
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'outreach_activities');
+    throw err;
+  }
+}
+
