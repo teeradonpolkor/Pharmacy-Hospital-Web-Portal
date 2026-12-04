@@ -23,7 +23,6 @@ interface HeaderProps {
   favoriteCount: number;
   showFavoritesOnly: boolean;
   onToggleFavoritesOnly: () => void;
-  onFocusSearch: () => void;
   isCloudSynced?: boolean;
 }
 

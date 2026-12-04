@@ -197,8 +197,7 @@ export default function App() {
     }
   };
 
-  // Filter & Search state
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  // Filter state
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showFavoritesOnly, setShowFavoritesOnly] = useState<boolean>(false);
 
@@ -461,24 +460,13 @@ export default function App() {
         return false;
       }
 
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const cat = categories.find((c) => c.id === app.categoryId);
-        const matchTitle = app.title.toLowerCase().includes(query);
-        const matchDesc = app.description.toLowerCase().includes(query);
-        const matchTag = app.tag.toLowerCase().includes(query);
-        const matchCat = cat?.name.toLowerCase().includes(query) ?? false;
-        const matchUrl = app.url.toLowerCase().includes(query);
-        return matchTitle || matchDesc || matchTag || matchCat || matchUrl;
-      }
-
       return true;
     });
-  }, [apps, showFavoritesOnly, selectedCategory, searchQuery, categories]);
+  }, [apps, showFavoritesOnly, selectedCategory]);
 
   // Group apps by category for structured layout
   const categorizedDisplay = useMemo(() => {
-    if (selectedCategory !== 'all' || searchQuery.trim() || showFavoritesOnly) {
+    if (selectedCategory !== 'all' || showFavoritesOnly) {
       return null;
     }
 
@@ -486,7 +474,7 @@ export default function App() {
       category: cat,
       items: apps.filter((a) => a.categoryId === cat.id),
     }));
-  }, [categories, apps, selectedCategory, searchQuery, showFavoritesOnly]);
+  }, [categories, apps, selectedCategory, showFavoritesOnly]);
 
   // Today's duty quick summary (from published publicRosters, NO money)
   const todaySummary = useMemo(() => {
@@ -555,86 +543,97 @@ export default function App() {
               setActiveSection('apps');
               setShowFavoritesOnly(!showFavoritesOnly);
             }}
-            onFocusSearch={() => setActiveSection('apps')}
           />
         </div>
 
         {/* Main Content Area */}
-        <main className="print-reset-container relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8 sm:space-y-10">
-          {/* Hero Section + Segmented Navigation */}
-          <section className="text-center max-w-3xl mx-auto space-y-4 pt-1 sm:pt-3 no-print">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 border border-[#1E223D]/10 text-[#1E223D] text-xs font-semibold backdrop-blur-md shadow-xs">
-              <span className="w-2 h-2 rounded-full bg-[#F54F1B] animate-pulse" />
-              <span>Digital Pharmacy & Clinical Excellence Portal</span>
+        <main className="print-reset-container relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8 sm:space-y-9">
+          {/* Hero Title + Full-Width Single-Row Workspace Tab Bar */}
+          <section className="space-y-6 pt-1 sm:pt-2 no-print">
+            <div className="text-center max-w-3xl mx-auto space-y-3">
+              <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#F54F1B]">
+                Digital Pharmacy &amp; Clinical Excellence Portal
+              </p>
+
+              <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[#1E223D] leading-[1.15] text-balance">
+                ระบบสารสนเทศ{' '}
+                <span className="bg-gradient-to-r from-[#1E223D] via-[#F54F1B] to-[#1E223D] bg-clip-text text-transparent">
+                  กลุ่มงานเภสัชกรรม
+                </span>
+              </h2>
+
+              <p className="text-sm sm:text-base text-[#4B5277] leading-relaxed max-w-2xl mx-auto font-normal">
+                ศูนย์กลางการเข้าถึงระบบบริหารเวชภัณฑ์ยา งานบริบาลทางเภสัชกรรม และตารางเวรปฏิบัติงานนอกเวลาราชการ
+              </p>
             </div>
 
-            <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[#1E223D] leading-[1.15]">
-              ระบบสารสนเทศ{' '}
-              <span className="bg-gradient-to-r from-[#1E223D] via-[#F54F1B] to-[#1E223D] bg-clip-text text-transparent">
-                กลุ่มงานเภสัชกรรม
-              </span>
-            </h2>
-
-            <p className="text-sm sm:text-base text-[#4B5277] leading-relaxed max-w-2xl mx-auto font-normal">
-              ศูนย์กลางการเข้าถึงระบบบริหารเวชภัณฑ์ยา งานบริบาลทางเภสัชกรรม และตารางเวรปฏิบัติงานนอกเวลาราชการ
-            </p>
-
-            {/* Primary Apple-style Segmented Switcher */}
-            <div className="pt-2 flex justify-center">
-              <div className="inline-flex flex-wrap justify-center gap-1 p-1.5 rounded-2xl bg-white/75 backdrop-blur-md border border-[#1E223D]/12 shadow-sm">
+            {/* Single-Row Editorial Underline Tab Navigation (Never wraps onto 2 rows on desktop) */}
+            <nav
+              aria-label="หมวดหมู่หลักพอร์ทัล"
+              className="w-full border-b border-[#1E223D]/15"
+            >
+              <div className="flex items-center justify-start lg:justify-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar -mb-px">
                 <button
+                  type="button"
                   onClick={() => setActiveSection('apps')}
-                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                  className={`px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap shrink-0 rounded-t-xl ${
                     activeSection === 'apps'
-                      ? 'bg-[#1E223D] text-white shadow-sm'
-                      : 'text-[#4B5277] hover:text-[#1E223D]'
+                      ? 'border-[#1E223D] text-[#1E223D] bg-white/65'
+                      : 'border-transparent text-[#4B5277] hover:text-[#1E223D] hover:bg-white/35'
                   }`}
                 >
-                  <LayoutGrid className="w-4 h-4" />
-                  <span>ศูนย์รวมระบบงาน ({apps.length})</span>
+                  <LayoutGrid className={`w-4 h-4 shrink-0 ${activeSection === 'apps' ? 'text-[#F54F1B]' : ''}`} />
+                  <span>ศูนย์รวมระบบงาน</span>
+                  <span className="font-mono tabular-nums text-xs opacity-75">({apps.length})</span>
                 </button>
+
                 <button
+                  type="button"
                   onClick={() => setActiveSection('roster')}
-                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                  className={`px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap shrink-0 rounded-t-xl ${
                     activeSection === 'roster'
-                      ? 'bg-[#F54F1B] text-white shadow-sm'
-                      : 'text-[#4B5277] hover:text-[#1E223D]'
+                      ? 'border-[#F54F1B] text-[#1E223D] bg-white/65'
+                      : 'border-transparent text-[#4B5277] hover:text-[#1E223D] hover:bg-white/35'
                   }`}
                 >
-                  <CalendarDays className="w-4 h-4" />
-                  <span>ตารางเวรปฏิบัติงาน (เดือนต่อเดือน)</span>
+                  <CalendarDays className={`w-4 h-4 shrink-0 ${activeSection === 'roster' ? 'text-[#F54F1B]' : ''}`} />
+                  <span>ตารางเวรปฏิบัติงาน (เดือน)</span>
                 </button>
+
                 <button
+                  type="button"
                   onClick={() => setActiveSection('outreach')}
-                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                  className={`px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap shrink-0 rounded-t-xl ${
                     activeSection === 'outreach'
-                      ? 'bg-[#F54F1B] text-white shadow-sm'
-                      : 'text-[#4B5277] hover:text-[#1E223D]'
+                      ? 'border-[#F54F1B] text-[#1E223D] bg-white/65'
+                      : 'border-transparent text-[#4B5277] hover:text-[#1E223D] hover:bg-white/35'
                   }`}
                 >
-                  <MapPin className="w-4 h-4" />
-                  <span>ตารางเวรออกหน่วย ({outreachActivities.length})</span>
+                  <MapPin className={`w-4 h-4 shrink-0 ${activeSection === 'outreach' ? 'text-[#F54F1B]' : ''}`} />
+                  <span>ตารางเวรออกหน่วย</span>
+                  <span className="font-mono tabular-nums text-xs opacity-75">({outreachActivities.length})</span>
                 </button>
+
                 <button
+                  type="button"
                   onClick={() => setActiveSection('slides')}
-                  className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                  className={`px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap shrink-0 rounded-t-xl ${
                     activeSection === 'slides'
-                      ? 'bg-[#1E223D] text-white shadow-sm'
-                      : 'text-[#4B5277] hover:text-[#1E223D]'
+                      ? 'border-[#1E223D] text-[#1E223D] bg-white/65'
+                      : 'border-transparent text-[#4B5277] hover:text-[#1E223D] hover:bg-white/35'
                   }`}
                 >
-                  <Presentation className="w-4 h-4" />
-                  <span>สไลด์นำเสนอ HTML ({htmlSlides.length})</span>
+                  <Presentation className={`w-4 h-4 shrink-0 ${activeSection === 'slides' ? 'text-[#F54F1B]' : ''}`} />
+                  <span>สไลด์นำเสนอ HTML</span>
+                  <span className="font-mono tabular-nums text-xs opacity-75">({htmlSlides.length})</span>
                 </button>
               </div>
-            </div>
+            </nav>
 
-            {/* Search Bar & Category Navigation (Apps mode) */}
+            {/* Category Filter Navigation (Apps mode, without Search Bar) */}
             {activeSection === 'apps' && (
-              <div className="pt-3">
+              <div className="pt-1">
                 <SearchBarAndFilters
-                  searchQuery={searchQuery}
-                  onSearchChange={setSearchQuery}
                   selectedCategory={selectedCategory}
                   onSelectCategory={setSelectedCategory}
                   categories={categories}
@@ -689,52 +688,72 @@ export default function App() {
 
           {activeSection === 'apps' ? (
             <>
-              {/* Today's Duty Quick Banner (Public, strictly NO money) */}
+              {/* Today's Duty High-Contrast Spotlight Banner (Public, strictly NO money) */}
               {todaySummary && (
                 <section className="no-print">
-                  <div className="p-4 sm:p-5 rounded-3xl bg-white/80 backdrop-blur-md border border-[#1E223D]/10 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-[#1E223D] text-[#E6D5B7] flex items-center justify-center shrink-0 shadow-sm">
-                        <Clock className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <p className="text-[11px] font-semibold text-[#F54F1B]">
-                          เวรนอกเวลาราชการวันนี้ ({todaySummary.dateLabel})
-                        </p>
-                        <h3 className="text-sm sm:text-base font-bold text-[#1E223D]">
-                          ผู้ปฏิบัติงานประจำวัน กลุ่มงานเภสัชกรรมฯ
-                        </h3>
-                      </div>
-                    </div>
+                  <div className="relative rounded-3xl bg-[#1E223D] text-white shadow-xl shadow-[#1E223D]/20 overflow-hidden">
+                    <div className="h-1 w-full bg-gradient-to-r from-[#F54F1B] via-[#E6D5B7] to-[#F54F1B]" />
 
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <div className="px-3 py-2 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 flex items-center gap-2 text-xs">
-                        <Sun className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span className="font-semibold text-[#1E223D]">เช้า (ช):</span>
-                        <span className="text-[#4B5277] font-medium">
-                          {todaySummary.morningNames.length > 0
-                            ? todaySummary.morningNames.join(', ')
-                            : 'วันทำการปกติ'}
-                        </span>
+                    <div className="flex flex-col lg:flex-row lg:items-stretch divide-y lg:divide-y-0 lg:divide-x divide-white/12">
+                      {/* Identity & Date */}
+                      <div className="lg:flex-1 p-5 sm:p-6 flex items-center gap-4 min-w-0">
+                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#F54F1B] text-white flex items-center justify-center shrink-0 shadow-lg shadow-[#F54F1B]/30">
+                          <Clock className="w-6 h-6" />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-xs sm:text-sm font-semibold text-[#E6D5B7]">
+                            เวรนอกเวลาราชการวันนี้ · {todaySummary.dateLabel}
+                          </p>
+                          <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight leading-snug">
+                            ผู้ปฏิบัติงานประจำวัน กลุ่มงานเภสัชกรรมฯ
+                          </h3>
+                        </div>
                       </div>
 
-                      <div className="px-3 py-2 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 flex items-center gap-2 text-xs">
-                        <Sunset className="w-4 h-4 text-[#F54F1B] shrink-0" />
-                        <span className="font-semibold text-[#1E223D]">บ่าย (บ):</span>
-                        <span className="text-[#4B5277] font-medium">
-                          {todaySummary.afternoonNames.length > 0
-                            ? todaySummary.afternoonNames.join(', ')
-                            : '-'}
-                        </span>
+                      {/* Shift Duty Roster (Morning & Afternoon) */}
+                      <div className="lg:w-[440px] xl:w-[500px] shrink-0 grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-white/12 bg-white/[0.03]">
+                        <div className="p-4 sm:p-5 flex flex-col justify-center gap-1.5">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-[#E6D5B7]">
+                            <Sun className="w-4 h-4 text-amber-300 shrink-0" />
+                            <span>เวรเช้า (ช) · 08.00–16.00 น.</span>
+                          </div>
+                          <p
+                            className={`text-base sm:text-lg font-bold tracking-tight ${
+                              todaySummary.morningNames.length > 0
+                                ? 'text-white'
+                                : 'text-[#E6D5B7]/90'
+                            }`}
+                          >
+                            {todaySummary.morningNames.length > 0
+                              ? todaySummary.morningNames.join(', ')
+                              : 'วันทำการปกติ'}
+                          </p>
+                        </div>
+
+                        <div className="p-4 sm:p-5 flex flex-col justify-center gap-1.5">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-[#E6D5B7]">
+                            <Sunset className="w-4 h-4 text-[#FF8A65] shrink-0" />
+                            <span>เวรบ่าย (บ) · 16.00–20.00 น.</span>
+                          </div>
+                          <p className="text-base sm:text-lg font-bold tracking-tight text-white">
+                            {todaySummary.afternoonNames.length > 0
+                              ? todaySummary.afternoonNames.join(', ')
+                              : 'ไม่มีเวรบ่าย'}
+                          </p>
+                        </div>
                       </div>
 
-                      <button
-                        onClick={() => setActiveSection('roster')}
-                        className="px-3.5 py-2 rounded-2xl bg-[#1E223D] hover:bg-[#2A3159] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
-                      >
-                        <span>ดูตารางเวรรายเดือน</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-[#E6D5B7]" />
-                      </button>
+                      {/* Primary Action */}
+                      <div className="p-4 sm:p-6 flex items-center justify-stretch lg:justify-center shrink-0 bg-white/[0.02]">
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('roster')}
+                          className="w-full lg:w-auto px-5 py-3 rounded-xl bg-[#F54F1B] hover:bg-[#ff6230] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-md shadow-[#F54F1B]/30"
+                        >
+                          <span>ดูตารางเวรรายเดือน</span>
+                          <ArrowRight className="w-4 h-4 shrink-0" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -809,15 +828,13 @@ export default function App() {
                   })}
                 </div>
               ) : (
-                /* Filtered or Searched Results View */
+                /* Filtered Results View */
                 <section className="space-y-6 no-print">
                   <div className="flex items-center justify-between pb-3 border-b border-[#1E223D]/15">
                     <div>
                       <h3 className="text-xl font-bold text-[#1E223D] tracking-tight">
                         {showFavoritesOnly
                           ? 'ระบบงานที่ติดดาว (Favorite Apps)'
-                          : searchQuery
-                          ? `ผลการค้นหา "${searchQuery}"`
                           : 'รายการระบบงาน'}
                       </h3>
                       <p className="text-xs text-[#4B5277]">
@@ -825,10 +842,9 @@ export default function App() {
                       </p>
                     </div>
 
-                    {(searchQuery || selectedCategory !== 'all' || showFavoritesOnly) && (
+                    {(selectedCategory !== 'all' || showFavoritesOnly) && (
                       <button
                         onClick={() => {
-                          setSearchQuery('');
                           setSelectedCategory('all');
                           setShowFavoritesOnly(false);
                         }}
@@ -845,14 +861,13 @@ export default function App() {
                         <Layers className="w-7 h-7" />
                       </div>
                       <h4 className="text-base font-bold text-[#1E223D]">
-                        ไม่พบระบบงานที่ค้นหา
+                        ไม่พบระบบงานในหมวดหมู่นี้
                       </h4>
                       <p className="text-xs text-[#4B5277] max-w-sm mx-auto">
-                        ลองค้นหาด้วยคำอื่น หรือตรวจสอบตัวกรองหมวดหมู่และรายการที่ติดดาว
+                        ลองเลือกหมวดหมู่อื่น หรือตรวจสอบรายการระบบงานที่ติดดาว
                       </p>
                       <button
                         onClick={() => {
-                          setSearchQuery('');
                           setSelectedCategory('all');
                           setShowFavoritesOnly(false);
                         }}
@@ -939,10 +954,6 @@ export default function App() {
               <span className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block" />
                 <span className="text-[#1E223D] font-medium">ทุกระบบพร้อมให้บริการ (100% Online)</span>
-              </span>
-              <span className="text-[#1E223D]/30">·</span>
-              <span className="text-[#4B5277]">
-                กด <kbd className="px-1.5 py-0.5 rounded bg-white/60 font-mono text-[10px] text-[#1E223D]">⌘K</kbd> หรือ <kbd className="px-1.5 py-0.5 rounded bg-white/60 font-mono text-[10px] text-[#1E223D]">/</kbd> เพื่อค้นหา
               </span>
               <span className="text-[#1E223D]/30">·</span>
               {!isAdminUnlocked ? (
