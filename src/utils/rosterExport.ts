@@ -170,6 +170,11 @@ export async function exportAdminRosterToExcel(
   const thinEdge = { style: 'thin' as const, color: { argb: 'FF000000' } };
   const mediumEdge = { style: 'medium' as const, color: { argb: 'FF000000' } };
   const baseFont = { name: 'TH SarabunPSK', size: 13, color: { argb: 'FF000000' } };
+  const holidayFill = {
+    type: 'pattern' as const,
+    pattern: 'solid' as const,
+    fgColor: { argb: 'FFE2EFDA' },
+  };
 
   // Set Column Widths (matching revised official landscape A4 form)
   sheet.getColumn(1).width = 5.5; // ลำดับ
@@ -214,6 +219,10 @@ export async function exportAdminRosterToExcel(
     cell.value = label;
     cell.font = { ...baseFont, bold: true };
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    const dayNum = col >= 5 && col <= 4 + daysCount ? col - 4 : null;
+    if (col === 1 || (dayNum !== null && roster.holidays.includes(dayNum))) {
+      cell.fill = holidayFill;
+    }
     cell.border = {
       top: mediumEdge,
       bottom: mediumEdge,
@@ -277,16 +286,19 @@ export async function exportAdminRosterToExcel(
 
     for (let d = 1; d <= daysCount; d++) {
       const col = 4 + d;
+      const isHol = roster.holidays.includes(d);
 
       const mCell = sheet.getCell(topRowIdx, col);
       mCell.value = row.morningDays.includes(d) ? 'ช' : '';
       mCell.font = baseFont;
       mCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      if (isHol) mCell.fill = holidayFill;
 
       const aCell = sheet.getCell(bottomRowIdx, col);
       aCell.value = row.afternoonDays.includes(d) ? 'บ' : '';
       aCell.font = baseFont;
       aCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      if (isHol) aCell.fill = holidayFill;
     }
 
     const countCell = sheet.getCell(topRowIdx, totalCols - 1);
@@ -1048,7 +1060,16 @@ export async function exportOfficialRosterToPdf(
   const staffBlockH = shiftRowH * 2;
   const totalRowH = 46;
 
-  // Header labels (clean black & white official form)
+  // Holiday & ลำดับ header shading (#E2EFDA) matching official Excel form
+  ctx.fillStyle = '#E2EFDA';
+  ctx.fillRect(colXOrder, tableTopY, colOrderW, theadH);
+  for (let d = 1; d <= daysCount; d++) {
+    if (roster.holidays.includes(d)) {
+      ctx.fillRect(colXDays + (d - 1) * colDayW, tableTopY, colDayW, theadH);
+    }
+  }
+
+  // Header labels
   ctx.fillStyle = '#000000';
   ctx.font = `700 24px ${fontFamily}`;
   ctx.textAlign = 'center';
@@ -1073,6 +1094,14 @@ export async function exportOfficialRosterToPdf(
     const aCount = row.afternoonDays.length;
     const rowAmount = mCount * row.morningRate + aCount * row.afternoonRate;
     grandTotalPay += rowAmount;
+
+    // Holiday column shading across both rows of this staff member
+    ctx.fillStyle = '#E2EFDA';
+    for (let d = 1; d <= daysCount; d++) {
+      if (roster.holidays.includes(d)) {
+        ctx.fillRect(colXDays + (d - 1) * colDayW, topY, colDayW, staffBlockH);
+      }
+    }
 
     ctx.fillStyle = '#000000';
     ctx.font = `400 23px ${fontFamily}`;

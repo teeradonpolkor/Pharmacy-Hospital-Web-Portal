@@ -861,18 +861,25 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
 
             <thead>
               <tr className="border-b-2 border-black">
-                <th className="border border-black px-0.5 py-1.5 text-center font-bold">ลำดับ</th>
+                <th className="border border-black bg-[#E2EFDA] px-0.5 py-1.5 text-center font-bold">
+                  ลำดับ
+                </th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">ชื่อ-สกุล</th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">ตำแหน่ง</th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">เวรละ</th>
-                {daysArray.map((day) => (
-                  <th
-                    key={day}
-                    className="border border-black px-0 py-1.5 text-center font-bold tabular-nums"
-                  >
-                    {day}
-                  </th>
-                ))}
+                {daysArray.map((day) => {
+                  const isHol = draftRoster.holidays.includes(day);
+                  return (
+                    <th
+                      key={day}
+                      className={`border border-black px-0 py-1.5 text-center font-bold tabular-nums ${
+                        isHol ? 'bg-[#E2EFDA]' : ''
+                      }`}
+                    >
+                      {day}
+                    </th>
+                  );
+                })}
                 <th className="border border-black px-1 py-1.5 text-center font-bold">จำนวน</th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">จำนวนเงิน</th>
               </tr>
@@ -910,11 +917,14 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                           {row.morningRate} (ช)
                         </td>
                         {daysArray.map((day) => {
+                          const isHol = draftRoster.holidays.includes(day);
                           const has = row.morningDays.includes(day);
                           return (
                             <td
                               key={day}
-                              className="border border-black text-center py-1 px-0"
+                              className={`border border-black text-center py-1 px-0 ${
+                                isHol ? 'bg-[#E2EFDA]' : ''
+                              }`}
                             >
                               {has ? 'ช' : ''}
                             </td>
@@ -939,11 +949,14 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                           {row.afternoonRate} (บ)
                         </td>
                         {daysArray.map((day) => {
+                          const isHol = draftRoster.holidays.includes(day);
                           const has = row.afternoonDays.includes(day);
                           return (
                             <td
                               key={day}
-                              className="border border-black border-b-2 text-center py-1 px-0"
+                              className={`border border-black border-b-2 text-center py-1 px-0 ${
+                                isHol ? 'bg-[#E2EFDA]' : ''
+                              }`}
                             >
                               {has ? 'บ' : ''}
                             </td>
