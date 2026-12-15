@@ -95,12 +95,20 @@ export interface RosterConfig {
   departmentTitle: string;
   morningLabel: string;
   afternoonLabel: string;
+  note3Label?: string;
+  note4Label?: string;
+  preparerSignatoryName?: string;
+  preparerSignatoryPosition?: string;
+  preparerSignatoryRole?: string;
   leftSignatoryName: string;
   leftSignatoryPosition: string;
   leftSignatoryRole: string;
   rightSignatoryName: string;
   rightSignatoryPosition: string;
   rightSignatoryRole: string;
+  disbursementOfficeName?: string;
+  payerSignatoryName?: string;
+  payerSignatoryPosition?: string;
 }
 
 export type ThaiHolidayCategory =

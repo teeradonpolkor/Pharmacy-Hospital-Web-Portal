@@ -527,7 +527,27 @@ export async function deleteRosterStaffFromFirestore(staffId: string) {
 
 export async function saveRosterConfigToFirestore(config: RosterConfig) {
   try {
-    await setDoc(doc(db, 'roster_config', config.id), config, { merge: true });
+    const sanitizedConfig: RosterConfig = {
+      id: (config.id || 'default').slice(0, 64),
+      departmentTitle: (config.departmentTitle || 'ตารางปฏิบัติงานนอกเวลาราชการ').trim().slice(0, 300) || 'ตารางปฏิบัติงานนอกเวลาราชการ',
+      morningLabel: (config.morningLabel || '1) ช หมายถึงเวลาปฏิบัติงานในช่วงเวลา 8.00 - 16.00 น.').trim().slice(0, 200) || '1) ช หมายถึงเวลาปฏิบัติงานในช่วงเวลา 8.00 - 16.00 น.',
+      afternoonLabel: (config.afternoonLabel || '2) บ หมายถึงเวลาปฏิบัติงานในช่วงเวลา 16.00 - 20.00 น.').trim().slice(0, 200) || '2) บ หมายถึงเวลาปฏิบัติงานในช่วงเวลา 16.00 - 20.00 น.',
+      note3Label: (config.note3Label ?? '').slice(0, 400),
+      note4Label: (config.note4Label ?? '').slice(0, 400),
+      preparerSignatoryName: (config.preparerSignatoryName ?? '').slice(0, 150),
+      preparerSignatoryPosition: (config.preparerSignatoryPosition ?? '').slice(0, 150),
+      preparerSignatoryRole: (config.preparerSignatoryRole ?? '').slice(0, 200),
+      leftSignatoryName: (config.leftSignatoryName ?? '').slice(0, 150),
+      leftSignatoryPosition: (config.leftSignatoryPosition ?? '').slice(0, 150),
+      leftSignatoryRole: (config.leftSignatoryRole ?? '').slice(0, 200),
+      rightSignatoryName: (config.rightSignatoryName ?? '').slice(0, 150),
+      rightSignatoryPosition: (config.rightSignatoryPosition ?? '').slice(0, 150),
+      rightSignatoryRole: (config.rightSignatoryRole ?? '').slice(0, 200),
+      disbursementOfficeName: (config.disbursementOfficeName ?? '').slice(0, 250),
+      payerSignatoryName: (config.payerSignatoryName ?? '').slice(0, 150),
+      payerSignatoryPosition: (config.payerSignatoryPosition ?? '').slice(0, 150),
+    };
+    await setDoc(doc(db, 'roster_config', sanitizedConfig.id), sanitizedConfig);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `roster_config/${config.id}`);
     throw err;

@@ -321,6 +321,31 @@
           "description": "Afternoon shift legend",
           "maxLength": 200
         },
+        "note3Label": {
+          "type": "string",
+          "description": "Third legend note (pharmacy technician duties)",
+          "maxLength": 400
+        },
+        "note4Label": {
+          "type": "string",
+          "description": "Fourth legend note (pharmacy assistant duties)",
+          "maxLength": 400
+        },
+        "preparerSignatoryName": {
+          "type": "string",
+          "description": "Preparer signatory full name",
+          "maxLength": 150
+        },
+        "preparerSignatoryPosition": {
+          "type": "string",
+          "description": "Preparer signatory position",
+          "maxLength": 150
+        },
+        "preparerSignatoryRole": {
+          "type": "string",
+          "description": "Preparer signatory role",
+          "maxLength": 200
+        },
         "leftSignatoryName": {
           "type": "string",
           "description": "Left signatory full name",
@@ -350,6 +375,21 @@
           "type": "string",
           "description": "Right signatory role",
           "maxLength": 200
+        },
+        "disbursementOfficeName": {
+          "type": "string",
+          "description": "Government agency name and location for disbursement form",
+          "maxLength": 250
+        },
+        "payerSignatoryName": {
+          "type": "string",
+          "description": "Finance payer signatory full name",
+          "maxLength": 150
+        },
+        "payerSignatoryPosition": {
+          "type": "string",
+          "description": "Finance payer signatory position",
+          "maxLength": 150
         }
       },
       "required": ["id", "departmentTitle", "morningLabel", "afternoonLabel"]

@@ -77,14 +77,22 @@ export function stripSecretRatesToPublic(adminMonth: RosterAdminMonth): RosterPu
 export const INITIAL_ROSTER_CONFIG: RosterConfig = {
   id: 'default',
   departmentTitle: 'ตารางปฏิบัติงานนอกเวลาราชการ กลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค',
-  morningLabel: '1 ช หมายถึง เวลาปฏิบัติงานในช่วงเวลา 8.00 – 16.00 น.',
-  afternoonLabel: '2 บ หมายถึง เวลาปฏิบัติงานในช่วงเวลา 16.01 – 20.00 น.',
-  leftSignatoryName: 'นายศักดิ์ชาย ชัติยา',
+  morningLabel: '1) ช หมายถึงเวลาปฏิบัติงานในช่วงเวลา 8.00 - 16.00 น.',
+  afternoonLabel: '2) บ หมายถึงเวลาปฏิบัติงานในช่วงเวลา 16.00 - 20.00 น.',
+  note3Label: '3) เจ้าพนักงานเภสัชกรรม ปฏิบัติงานบริการผู้ป่วยจัดยา ร่วม กับ ทำงานเอกสารจัดซื้อจัดจ้างยาและวชย.ทุกประเภทร่วมด้วย',
+  note4Label: '4) พนักงานประจำห้องยา ปฏิบัติงานพนักงานธุรการจัดทำเอกสารจัดซื้อจัดจ้างยาและวชย.ทุกประเภท',
+  preparerSignatoryName: 'นายธีรดนย์ พลค้อ',
+  preparerSignatoryPosition: 'เภสัชกรชำนาญการ',
+  preparerSignatoryRole: '',
+  leftSignatoryName: 'นายศักดิ์ชาย ขัติยา',
   leftSignatoryPosition: 'เภสัชกรชำนาญการพิเศษ',
   leftSignatoryRole: 'หัวหน้ากลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค',
   rightSignatoryName: 'นายสุริยา ด่างน้ำเที่ยง',
   rightSignatoryPosition: 'นายแพทย์ชำนาญการพิเศษ (ด้านเวชกรรม)',
   rightSignatoryRole: 'รักษาการในตำแหน่งผู้อำนวยการโรงพยาบาลห้วยเกิ้ง',
+  disbursementOfficeName: 'โรงพยาบาลห้วยเกิ้ง  อำเภอกุมภวาปี  จังหวัดอุดรธานี',
+  payerSignatoryName: 'นางสาวรจนา  สาริกา',
+  payerSignatoryPosition: 'เจ้าพนักงานการเงินและบัญชี',
 };
 
 export const INITIAL_ROSTER_STAFF: RosterStaff[] = [

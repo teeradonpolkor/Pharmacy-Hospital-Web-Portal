@@ -24,6 +24,7 @@ import {
   FileSpreadsheet,
   ClipboardList,
   FileDown,
+  Receipt,
 } from 'lucide-react';
 import {
   RosterStaff,
@@ -52,6 +53,9 @@ import {
   exportAdminRosterToExcel,
   exportSignInSheetToPdf,
   exportOfficialRosterToPdf,
+  exportDisbursementToExcel,
+  exportDisbursementToPdf,
+  numberToThaiBahtText,
 } from '../utils/rosterExport';
 
 interface AdminRosterModalProps {
@@ -99,6 +103,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
   const [toastMsg, setToastMsg] = useState<string>('');
   const [showOfficialPrintPreview, setShowOfficialPrintPreview] = useState<boolean>(false);
   const [showSignInSheetPreview, setShowSignInSheetPreview] = useState<boolean>(false);
+  const [showDisbursementPreview, setShowDisbursementPreview] = useState<boolean>(false);
   const [signInMaxRowsPerPage, setSignInMaxRowsPerPage] = useState<number>(28);
 
   // Thai holiday checker & custom holiday form state
@@ -119,13 +124,19 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
   const [staffOrder, setStaffOrder] = useState('1');
   const [staffActive, setStaffActive] = useState(true);
 
-  // Config form state
-  const [configForm, setConfigForm] = useState<RosterConfig>(rosterConfig || INITIAL_ROSTER_CONFIG);
+  // Config form state (merged with defaults so newly added fields are always populated)
+  const [configForm, setConfigForm] = useState<RosterConfig>({
+    ...INITIAL_ROSTER_CONFIG,
+    ...(rosterConfig || {}),
+  });
 
   const monthKey = formatMonthKey(selectedYearAD, selectedMonth);
 
   useEffect(() => {
-    setConfigForm(rosterConfig || INITIAL_ROSTER_CONFIG);
+    setConfigForm({
+      ...INITIAL_ROSTER_CONFIG,
+      ...(rosterConfig || {}),
+    });
   }, [rosterConfig]);
 
   // Load selected month into draftRoster when monthKey or adminRosters changes
@@ -517,6 +528,28 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
     }
   };
 
+  const handleDownloadDisbursementExcel = async () => {
+    if (!draftRoster || isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      await exportDisbursementToExcel(draftRoster, configForm);
+      showToast('ดาวน์โหลดไฟล์ Excel หลักฐานการเบิกจ่าย (ส่งการเงิน) เรียบร้อยแล้ว');
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  const handleDownloadDisbursementPdf = async () => {
+    if (!draftRoster || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportDisbursementToPdf(draftRoster, configForm);
+      showToast('ดาวน์โหลดไฟล์ PDF หลักฐานการเบิกจ่าย (ส่งการเงิน) เรียบร้อยแล้ว');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   // Build chronological sign-in sheet rows from the current monthly schedule
   const signInSheetRows = useMemo(() => {
     if (!draftRoster) return [];
@@ -739,9 +772,21 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
     );
   }
 
-  // Official Print Preview Overlay (matches image_b01088e6.png)
+  // Official Print Preview Overlay (matches revised official Excel & PDF form)
   if (showOfficialPrintPreview && draftRoster) {
-    const adminDayColPercent = `${(62 / daysInSelectedMonth).toFixed(4)}%`;
+    const adminDayColPercent = `${(59 / daysInSelectedMonth).toFixed(4)}%`;
+    const formatParen = (name?: string) => {
+      const trimmed = (name || '').trim();
+      if (!trimmed) return '';
+      return trimmed.startsWith('(') && trimmed.endsWith(')') ? trimmed : `(${trimmed})`;
+    };
+
+    const previewNotes = [
+      configForm.morningLabel,
+      configForm.afternoonLabel,
+      configForm.note3Label ?? INITIAL_ROSTER_CONFIG.note3Label ?? '',
+      configForm.note4Label ?? INITIAL_ROSTER_CONFIG.note4Label ?? '',
+    ].filter((n) => n.trim().length > 0);
 
     return (
       <div className="print-reset-container fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex flex-col overflow-auto p-4 sm:p-8">
@@ -757,7 +802,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             </button>
             <div>
               <h3 className="text-sm font-bold text-[#1E223D]">
-                ตัวอย่างเอกสารราชการ (ฉบับสมบูรณ์พร้อมยอดเงินและผู้ลงนาม)
+                ตัวอย่างเอกสารราชการ (ฉบับสมบูรณ์พร้อมยอดเงินและผู้ลงนาม 3 ตำแหน่ง)
               </h3>
               <p className="text-[11px] text-[#4B5277]">
                 แนะนำให้เลือกกระดาษแนวนอน (Landscape) ขนาด A4 เมื่อสั่งพิมพ์หรือบันทึกเป็น PDF
@@ -801,36 +846,33 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             {draftRoster.title} ประจำเดือน {formatThaiMonthYear(draftRoster.yearAD, draftRoster.month)}
           </div>
 
-          <table className="w-full table-fixed border-collapse border border-black text-[9.5px] sm:text-[10px]">
+          <table className="w-full table-fixed border-collapse border-2 border-black text-[9.5px] sm:text-[10px]">
             <colgroup>
-              <col style={{ width: '11.5%' }} />
-              <col style={{ width: '8.5%' }} />
-              <col style={{ width: '6%' }} />
+              <col style={{ width: '3.5%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '9.5%' }} />
+              <col style={{ width: '5.5%' }} />
               {daysArray.map((day) => (
                 <col key={day} style={{ width: adminDayColPercent }} />
               ))}
-              <col style={{ width: '6%' }} />
+              <col style={{ width: '5.5%' }} />
               <col style={{ width: '6%' }} />
             </colgroup>
 
             <thead>
-              <tr className="bg-[#f7f7ec]">
+              <tr className="border-b-2 border-black">
+                <th className="border border-black px-0.5 py-1.5 text-center font-bold">ลำดับ</th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">ชื่อ-สกุล</th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">ตำแหน่ง</th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">เวรละ</th>
-                {daysArray.map((day) => {
-                  const isHol = draftRoster.holidays.includes(day);
-                  return (
-                    <th
-                      key={day}
-                      className={`border border-black px-0 py-1.5 text-center font-bold tabular-nums ${
-                        isHol ? 'bg-[#e7efe0]' : ''
-                      }`}
-                    >
-                      {day}
-                    </th>
-                  );
-                })}
+                {daysArray.map((day) => (
+                  <th
+                    key={day}
+                    className="border border-black px-0 py-1.5 text-center font-bold tabular-nums"
+                  >
+                    {day}
+                  </th>
+                ))}
                 <th className="border border-black px-1 py-1.5 text-center font-bold">จำนวน</th>
                 <th className="border border-black px-1 py-1.5 text-center font-bold">จำนวนเงิน</th>
               </tr>
@@ -838,7 +880,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
             <tbody>
               {[...draftRoster.rows]
                 .sort((a, b) => a.order - b.order)
-                .map((row) => {
+                .map((row, rowIdx) => {
                   const mCount = row.morningDays.length;
                   const aCount = row.afternoonDays.length;
                   const totalAmount = mCount * row.morningRate + aCount * row.afternoonRate;
@@ -846,50 +888,62 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                   return (
                     <React.Fragment key={row.staffId}>
                       <tr>
-                        <td rowSpan={2} className="border border-black px-1.5 py-1 align-middle leading-tight break-words">
+                        <td
+                          rowSpan={2}
+                          className="border border-black border-b-2 px-0.5 py-1 text-center align-middle tabular-nums"
+                        >
+                          {rowIdx + 1}
+                        </td>
+                        <td
+                          rowSpan={2}
+                          className="border border-black border-b-2 px-1.5 py-1 align-middle leading-tight break-words"
+                        >
                           {row.name}
                         </td>
-                        <td rowSpan={2} className="border border-black px-1 py-1 text-center align-middle leading-tight break-words">
+                        <td
+                          rowSpan={2}
+                          className="border border-black border-b-2 px-1.5 py-1 text-left align-middle leading-tight break-words"
+                        >
                           {row.position}
                         </td>
-                        <td className="border border-black px-1 py-1 text-right whitespace-nowrap tabular-nums">
-                          {row.morningRate} (ช):
+                        <td className="border border-black px-1 py-1 text-center whitespace-nowrap tabular-nums">
+                          {row.morningRate} (ช)
                         </td>
                         {daysArray.map((day) => {
-                          const isHol = draftRoster.holidays.includes(day);
                           const has = row.morningDays.includes(day);
                           return (
                             <td
                               key={day}
-                              className={`border border-black text-center py-1 px-0 ${
-                                isHol ? 'bg-[#e7efe0]' : ''
-                              }`}
+                              className="border border-black text-center py-1 px-0"
                             >
                               {has ? 'ช' : ''}
                             </td>
                           );
                         })}
-                        <td rowSpan={2} className="border border-black px-1 py-1 text-center align-middle whitespace-nowrap tabular-nums">
+                        <td
+                          rowSpan={2}
+                          className="border border-black border-b-2 px-1 py-1 text-center align-middle whitespace-nowrap tabular-nums"
+                        >
                           <div>ช : {mCount}</div>
                           <div className="mt-1">บ : {aCount}</div>
                         </td>
-                        <td rowSpan={2} className="border border-black px-1 py-1 text-right align-middle font-semibold tabular-nums">
+                        <td
+                          rowSpan={2}
+                          className="border border-black border-b-2 px-1 py-1 text-right align-middle font-semibold tabular-nums"
+                        >
                           {totalAmount.toLocaleString('th-TH')}
                         </td>
                       </tr>
-                      <tr>
-                        <td className="border border-black px-1 py-1 text-right whitespace-nowrap tabular-nums">
-                          {row.afternoonRate} (บ):
+                      <tr className="border-b-2 border-black">
+                        <td className="border border-black border-b-2 px-1 py-1 text-center whitespace-nowrap tabular-nums">
+                          {row.afternoonRate} (บ)
                         </td>
                         {daysArray.map((day) => {
-                          const isHol = draftRoster.holidays.includes(day);
                           const has = row.afternoonDays.includes(day);
                           return (
                             <td
                               key={day}
-                              className={`border border-black text-center py-1 px-0 ${
-                                isHol ? 'bg-[#e7efe0]' : ''
-                              }`}
+                              className="border border-black border-b-2 text-center py-1 px-0"
                             >
                               {has ? 'บ' : ''}
                             </td>
@@ -899,13 +953,13 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                     </React.Fragment>
                   );
                 })}
-              {/* Grand Total Row */}
-              <tr className="font-bold bg-slate-50">
+              {/* Grand Total Row with Thai Baht text */}
+              <tr className="font-bold border-t-2 border-black">
                 <td
-                  colSpan={3 + daysInSelectedMonth + 1}
-                  className="border border-black px-3 py-1.5 text-center"
+                  colSpan={4 + daysInSelectedMonth + 1}
+                  className="border border-black px-3 py-1.5 text-right"
                 >
-                  รวมทั้งสิ้น
+                  รวมทั้งสิ้น ={numberToThaiBahtText(grandTotalPay)}=
                 </td>
                 <td className="border border-black px-1 py-1.5 text-right tabular-nums">
                   {grandTotalPay.toLocaleString('th-TH')}
@@ -915,25 +969,362 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
           </table>
 
           {/* Legend */}
-          <div className="mt-3.5 text-[10.5px] flex gap-6">
+          <div className="mt-4 text-[10.5px] flex gap-4 pl-6">
             <div className="font-semibold shrink-0">หมายเหตุ:</div>
             <div className="space-y-0.5">
-              <div>{configForm.morningLabel}</div>
-              <div>{configForm.afternoonLabel}</div>
+              {previewNotes.map((line, i) => (
+                <div key={i}>{line}</div>
+              ))}
             </div>
           </div>
 
-          {/* Official Signatories */}
-          <div className="mt-10 grid grid-cols-2 gap-12 text-center text-[11px]">
+          {/* 3 Official Signatories */}
+          <div className="mt-9 grid grid-cols-3 gap-6 text-center text-[10.5px]">
             <div className="space-y-0.5">
-              <div className="mb-2.5">........................................................</div>
-              <div className="font-semibold">{configForm.leftSignatoryName}</div>
+              <div className="mb-2">ลงชื่อ............................................... ผู้จัด</div>
+              <div>
+                {formatParen(
+                  configForm.preparerSignatoryName ?? INITIAL_ROSTER_CONFIG.preparerSignatoryName
+                )}
+              </div>
+              <div>
+                {configForm.preparerSignatoryPosition ??
+                  INITIAL_ROSTER_CONFIG.preparerSignatoryPosition}
+              </div>
+              <div>
+                {configForm.preparerSignatoryRole ?? INITIAL_ROSTER_CONFIG.preparerSignatoryRole}
+              </div>
+            </div>
+            <div className="space-y-0.5">
+              <div className="mb-2">ลงชื่อ......................................................... ผู้ตรวจ</div>
+              <div>{formatParen(configForm.leftSignatoryName)}</div>
               <div>{configForm.leftSignatoryPosition}</div>
               <div>{configForm.leftSignatoryRole}</div>
             </div>
             <div className="space-y-0.5">
-              <div className="mb-2.5">........................................................</div>
-              <div className="font-semibold">{configForm.rightSignatoryName}</div>
+              <div className="mb-2">ลงชื่อ................................................... ผู้อนุมัติ</div>
+              <div>{formatParen(configForm.rightSignatoryName)}</div>
+              <div>{configForm.rightSignatoryPosition}</div>
+              <div>{configForm.rightSignatoryRole}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Finance Disbursement Evidence Preview Overlay (หลักฐานการเบิกจ่าย - ส่งการเงิน)
+  if (showDisbursementPreview && draftRoster) {
+    const disbDayColPercent = `${(52.2 / daysInSelectedMonth).toFixed(4)}%`;
+    const formatParen = (name?: string) => {
+      const trimmed = (name || '').trim();
+      if (!trimmed) return '';
+      return trimmed.startsWith('(') && trimmed.endsWith(')') ? trimmed : `(${trimmed})`;
+    };
+
+    const sortedRows = [...draftRoster.rows].sort((a, b) => a.order - b.order);
+    const totalShiftsAll = sortedRows.reduce(
+      (sum, row) => sum + row.morningDays.length + row.afternoonDays.length,
+      0
+    );
+    const officeName =
+      configForm.disbursementOfficeName ?? INITIAL_ROSTER_CONFIG.disbursementOfficeName ?? '';
+    const payerName = configForm.payerSignatoryName ?? INITIAL_ROSTER_CONFIG.payerSignatoryName ?? '';
+    const payerPos =
+      configForm.payerSignatoryPosition ?? INITIAL_ROSTER_CONFIG.payerSignatoryPosition ?? '';
+
+    return (
+      <div className="print-reset-container fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex flex-col overflow-auto p-4 sm:p-8">
+        {/* Non-print toolbar */}
+        <div className="no-print max-w-[1260px] w-full mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-lg">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShowDisbursementPreview(false)}
+              className="px-3.5 py-2 rounded-xl bg-[#F4EFE6] hover:bg-[#E6D5B7] text-[#1E223D] text-xs font-semibold flex items-center gap-2 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>กลับหน้าจัดตารางเวร</span>
+            </button>
+            <div>
+              <h3 className="text-sm font-bold text-[#1E223D]">
+                หลักฐานการจ่ายเงินค่าตอบแทนการปฏิบัติงานนอกเวลาราชการ (ส่งการเงิน)
+              </h3>
+              <p className="text-[11px] text-[#4B5277]">
+                ดึงวันเวร อัตราค่าตอบแทน และยอดเบิกจ่ายอัตโนมัติ พร้อมช่องลายมือชื่อผู้รับและ ว/ด/ป (แนะนำ A4 แนวนอน)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={handleDownloadDisbursementExcel}
+              disabled={isExportingExcel}
+              className="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>{isExportingExcel ? 'กำลังสร้าง Excel...' : 'ดาวน์โหลด Excel (.xlsx)'}</span>
+            </button>
+
+            <button
+              onClick={handleDownloadDisbursementPdf}
+              disabled={isExportingPdf}
+              className="px-4 py-2.5 rounded-xl bg-[#1E223D] hover:bg-[#2A3159] disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+              title="ส่งออกเป็นไฟล์ PDF ขนาด A4 แนวนอนโดยตรง ไม่ติดโลโก้หรือส่วนเกินของเว็บ"
+            >
+              <FileDown className="w-4 h-4 text-[#E6D5B7]" />
+              <span>{isExportingPdf ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลด PDF (ไม่ติดโลโก้)'}</span>
+            </button>
+
+            <button
+              onClick={() => window.print()}
+              className="px-5 py-2.5 rounded-xl bg-[#F54F1B] hover:bg-[#e04514] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md transition-colors"
+            >
+              <Printer className="w-4 h-4" />
+              <span>สั่งพิมพ์ (A4 แนวนอน)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Finance Disbursement Evidence Document */}
+        <div className="printable-roster max-w-[1260px] w-full mx-auto bg-white text-black p-5 sm:p-8 rounded-xl shadow-2xl border border-slate-300">
+          <div className="text-center mb-3 space-y-0.5">
+            <div className="font-bold text-xs sm:text-sm">
+              หลักฐานการจ่ายเงินค่าตอบแทนการปฏิบัติงานนอกเวลาราชการ(กลุ่มงานเภสัชกรรมและคุ้มครองผู้บริโภค)
+            </div>
+            <div className="text-[11px] sm:text-xs">
+              ชื่อส่วนราชการ {officeName} ประจำเดือน {THAI_MONTHS[draftRoster.month - 1]} พ.ศ.{' '}
+              {draftRoster.yearAD + 543}
+            </div>
+          </div>
+
+          <table className="w-full table-fixed border-collapse border-2 border-black text-[9.5px] sm:text-[10px]">
+            <colgroup>
+              <col style={{ width: '3.2%' }} />
+              <col style={{ width: '10.5%' }} />
+              <col style={{ width: '9.2%' }} />
+              <col style={{ width: '4.8%' }} />
+              {daysArray.map((day) => (
+                <col key={day} style={{ width: disbDayColPercent }} />
+              ))}
+              <col style={{ width: '3.8%' }} />
+              <col style={{ width: '6.2%' }} />
+              <col style={{ width: '5.6%' }} />
+              <col style={{ width: '4.5%' }} />
+            </colgroup>
+
+            <thead>
+              <tr>
+                <th rowSpan={2} className="border border-black px-0.5 py-1 text-center font-bold">
+                  ลำดับ
+                </th>
+                <th rowSpan={2} className="border border-black px-1 py-1 text-center font-bold">
+                  ชื่อ - สกุล
+                </th>
+                <th rowSpan={2} className="border border-black px-1 py-1 text-center font-bold">
+                  ตำแหน่ง
+                </th>
+                <th
+                  rowSpan={2}
+                  className="border border-black px-0.5 py-1 text-center font-bold leading-tight"
+                >
+                  อัตราค่า
+                  <br />
+                  ตอบแทน
+                </th>
+                <th
+                  colSpan={daysInSelectedMonth}
+                  rowSpan={2}
+                  className="border border-black px-1 py-1 text-center font-bold"
+                >
+                  วันที่ปฏิบัติงาน
+                </th>
+                <th rowSpan={2} className="border border-black px-0.5 py-1 text-center font-bold">
+                  รวมเวร
+                </th>
+                <th
+                  rowSpan={3}
+                  className="border border-black border-b-2 px-1 py-1 text-center font-bold align-middle"
+                >
+                  จำนวนเงิน
+                </th>
+                <th
+                  rowSpan={3}
+                  className="border border-black border-b-2 px-0.5 py-1 text-center font-bold align-middle leading-tight"
+                >
+                  ลายมือ
+                  <br />
+                  ชื่อผู้รับ
+                </th>
+                <th
+                  rowSpan={3}
+                  className="border border-black border-b-2 px-0.5 py-1 text-center font-bold align-middle"
+                >
+                  ว/ด/ป
+                </th>
+              </tr>
+              <tr />
+              <tr className="border-b-2 border-black">
+                <th className="border border-black border-b-2 bg-[#E2EAD3] py-0.5">&nbsp;</th>
+                <th className="border border-black border-b-2 bg-[#E2EAD3] py-0.5">&nbsp;</th>
+                <th className="border border-black border-b-2 bg-[#E2EAD3] py-0.5">&nbsp;</th>
+                <th className="border border-black border-b-2 py-0.5">&nbsp;</th>
+                {daysArray.map((day) => {
+                  const isHol = draftRoster.holidays.includes(day);
+                  return (
+                    <th
+                      key={day}
+                      className={`border border-black border-b-2 px-0 py-0.5 text-center font-bold tabular-nums ${
+                        isHol ? 'bg-[#E2EAD3]' : ''
+                      }`}
+                    >
+                      {day}
+                    </th>
+                  );
+                })}
+                <th className="border border-black border-b-2 px-0.5 py-0.5 text-center font-bold">
+                  OT
+                </th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {sortedRows.map((row, rowIdx) => {
+                const mCount = row.morningDays.length;
+                const aCount = row.afternoonDays.length;
+                const mAmount = mCount * row.morningRate;
+                const aAmount = aCount * row.afternoonRate;
+
+                return (
+                  <React.Fragment key={row.staffId}>
+                    <tr>
+                      <td className="border border-black px-0.5 py-1 text-center tabular-nums">
+                        {rowIdx + 1}
+                      </td>
+                      <td className="border border-black px-1.5 py-1 text-left leading-tight break-words">
+                        {row.name}
+                      </td>
+                      <td className="border border-black px-1.5 py-1 text-left leading-tight break-words">
+                        {row.position}
+                      </td>
+                      <td className="border border-black px-1 py-1 text-center tabular-nums">
+                        {row.morningRate.toLocaleString('th-TH')}
+                      </td>
+                      {daysArray.map((day) => {
+                        const isHol = draftRoster.holidays.includes(day);
+                        const has = row.morningDays.includes(day);
+                        return (
+                          <td
+                            key={day}
+                            className={`border border-black text-center py-1 px-0 tabular-nums ${
+                              isHol ? 'bg-[#E2EAD3]' : ''
+                            }`}
+                          >
+                            {has ? '1' : ''}
+                          </td>
+                        );
+                      })}
+                      <td className="border border-black px-0.5 py-1 text-center tabular-nums">
+                        {mCount}
+                      </td>
+                      <td className="border border-black px-1 py-1 text-right tabular-nums">
+                        {mAmount.toLocaleString('th-TH', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </td>
+                      <td rowSpan={2} className="border border-black border-b-2">
+                        &nbsp;
+                      </td>
+                      <td rowSpan={2} className="border border-black border-b-2">
+                        &nbsp;
+                      </td>
+                    </tr>
+
+                    <tr className="border-b-2 border-black">
+                      <td className="border border-black border-b-2 bg-[#E2EAD3] py-1">&nbsp;</td>
+                      <td className="border border-black border-b-2 bg-[#E2EAD3] py-1">&nbsp;</td>
+                      <td className="border border-black border-b-2 bg-[#E2EAD3] py-1">&nbsp;</td>
+                      <td className="border border-black border-b-2 px-1 py-1 text-center tabular-nums">
+                        {row.afternoonRate.toLocaleString('th-TH')}
+                      </td>
+                      {daysArray.map((day) => {
+                        const isHol = draftRoster.holidays.includes(day);
+                        const has = row.afternoonDays.includes(day);
+                        return (
+                          <td
+                            key={day}
+                            className={`border border-black border-b-2 text-center py-1 px-0 tabular-nums ${
+                              isHol ? 'bg-[#E2EAD3]' : ''
+                            }`}
+                          >
+                            {has ? '1' : ''}
+                          </td>
+                        );
+                      })}
+                      <td className="border border-black border-b-2 px-0.5 py-1 text-center tabular-nums">
+                        {aCount}
+                      </td>
+                      <td className="border border-black border-b-2 px-1 py-1 text-right tabular-nums">
+                        {aAmount.toLocaleString('th-TH', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </td>
+                    </tr>
+                  </React.Fragment>
+                );
+              })}
+
+              {/* Summary Total Row */}
+              <tr className="font-bold border-t-2 border-black">
+                <td
+                  colSpan={4 + daysInSelectedMonth}
+                  className="border border-black px-2 py-1.5 text-center"
+                >
+                  รวม
+                </td>
+                <td className="border border-black border-b-4 border-double px-0.5 py-1.5 text-center underline tabular-nums">
+                  {totalShiftsAll}
+                </td>
+                <td className="border border-black border-b-4 border-double px-1 py-1.5 text-right tabular-nums">
+                  {grandTotalPay.toLocaleString('th-TH', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </td>
+                <td className="border border-black px-1 py-1.5">&nbsp;</td>
+                <td className="border border-black px-1 py-1.5">&nbsp;</td>
+              </tr>
+            </tbody>
+          </table>
+
+          {/* Baht Text & Certification */}
+          <div className="mt-4 space-y-1.5 pl-4 text-[11px]">
+            <div className="flex flex-wrap items-baseline gap-10 font-bold">
+              <span>รวมจ่ายเงินทั้งสิ้น (ตัวอักษร)</span>
+              <span>{numberToThaiBahtText(grandTotalPay)}</span>
+            </div>
+            <div>
+              หัวหน้าผู้ควบคุม ขอรับรองว่าผู้ที่รับค่าตอบแทนการปฏิบัติงานนอกเวลาราชการได้ปฏิบัติงานจริง
+            </div>
+          </div>
+
+          {/* 3 Official Signatories */}
+          <div className="mt-8 grid grid-cols-3 gap-6 text-center text-[10.5px]">
+            <div className="space-y-0.5">
+              <div className="mb-2">(ลงชื่อ)...........................ผู้จ่ายเงิน</div>
+              <div>{formatParen(payerName)}</div>
+              <div>{payerPos}</div>
+            </div>
+            <div className="space-y-0.5">
+              <div className="mb-2">(ลงชื่อ).............................ผู้ตรวจสอบ</div>
+              <div>{formatParen(configForm.leftSignatoryName)}</div>
+              <div>{configForm.leftSignatoryPosition}</div>
+              <div>{configForm.leftSignatoryRole}</div>
+            </div>
+            <div className="space-y-0.5">
+              <div className="mb-2">(ลงชื่อ) .............................ผู้อนุมัติ</div>
+              <div>{formatParen(configForm.rightSignatoryName)}</div>
               <div>{configForm.rightSignatoryPosition}</div>
               <div>{configForm.rightSignatoryRole}</div>
             </div>
@@ -1218,6 +1609,15 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                       >
                         <Printer className="w-3.5 h-3.5 text-[#E6D5B7]" />
                         <span>พิมพ์เอกสารราชการ (มียอดเงิน)</span>
+                      </button>
+
+                      <button
+                        onClick={() => setShowDisbursementPreview(true)}
+                        className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
+                        title="ดูตัวอย่าง พิมพ์ และส่งออกหลักฐานการเบิกจ่ายค่าตอบแทนส่งฝ่ายการเงิน"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>หลักฐานเบิกจ่าย (ส่งการเงิน)</span>
                       </button>
                     </div>
                   </div>
@@ -1910,15 +2310,17 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
 
           {/* TAB 3: HEADER & SIGNATORIES CONFIG */}
           {activeTab === 'config' && (
-            <form onSubmit={handleSaveConfigSubmit} className="max-w-3xl space-y-5">
+            <form onSubmit={handleSaveConfigSubmit} className="max-w-4xl space-y-5">
               <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-4">
                 <h3 className="text-sm font-bold text-[#1E223D]">
-                  หัวข้อตารางและคำอธิบายเวลาปฏิบัติงาน
+                  หัวข้อตารางและหมายเหตุท้ายตาราง (4 ข้อ)
                 </h3>
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[#1E223D]">ชื่อหัวเรื่องตาราง</label>
                   <input
                     type="text"
+                    required
+                    maxLength={300}
                     value={configForm.departmentTitle}
                     onChange={(e) => setConfigForm({ ...configForm, departmentTitle: e.target.value })}
                     className="w-full px-4 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none focus:border-[#F54F1B]"
@@ -1926,32 +2328,132 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-[#1E223D]">คำอธิบายเวรเช้า (ช)</label>
+                    <label className="text-xs font-semibold text-[#1E223D]">หมายเหตุ ข้อ 1 (เวรเช้า ช)</label>
                     <input
                       type="text"
+                      required
+                      maxLength={200}
                       value={configForm.morningLabel}
                       onChange={(e) => setConfigForm({ ...configForm, morningLabel: e.target.value })}
                       className="w-full px-4 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-[#1E223D]">คำอธิบายเวรบ่าย (บ)</label>
+                    <label className="text-xs font-semibold text-[#1E223D]">หมายเหตุ ข้อ 2 (เวรบ่าย บ)</label>
                     <input
                       type="text"
+                      required
+                      maxLength={200}
                       value={configForm.afternoonLabel}
                       onChange={(e) => setConfigForm({ ...configForm, afternoonLabel: e.target.value })}
                       className="w-full px-4 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
                     />
                   </div>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Left Signatory */}
-                <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-3">
-                  <h4 className="text-xs font-bold text-[#F54F1B] uppercase">ผู้ลงนามฝั่งซ้าย (หัวหน้ากลุ่มงาน)</h4>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#1E223D]">หมายเหตุ ข้อ 3</label>
                   <input
                     type="text"
+                    maxLength={400}
+                    value={configForm.note3Label ?? ''}
+                    onChange={(e) => setConfigForm({ ...configForm, note3Label: e.target.value })}
+                    className="w-full px-4 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#1E223D]">หมายเหตุ ข้อ 4</label>
+                  <input
+                    type="text"
+                    maxLength={400}
+                    value={configForm.note4Label ?? ''}
+                    onChange={(e) => setConfigForm({ ...configForm, note4Label: e.target.value })}
+                    className="w-full px-4 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#1E223D]">
+                    ชื่อส่วนราชการ (แสดงบนฟอร์มหลักฐานเบิกจ่ายส่งการเงิน)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={250}
+                    value={configForm.disbursementOfficeName ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, disbursementOfficeName: e.target.value })
+                    }
+                    placeholder="โรงพยาบาลห้วยเกิ้ง  อำเภอกุมภวาปี  จังหวัดอุดรธานี"
+                    className="w-full px-4 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none focus:border-[#F54F1B]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* Payer Signatory (ผู้จ่ายเงิน - ฟอร์มส่งการเงิน) */}
+                <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-3">
+                  <h4 className="text-xs font-bold text-amber-700">ผู้จ่ายเงิน (ส่งการเงิน)</h4>
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={configForm.payerSignatoryName ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, payerSignatoryName: e.target.value })
+                    }
+                    placeholder="ชื่อ-สกุล"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
+                  />
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={configForm.payerSignatoryPosition ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, payerSignatoryPosition: e.target.value })
+                    }
+                    placeholder="ตำแหน่ง (เช่น เจ้าพนักงานการเงินและบัญชี)"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
+                  />
+                </div>
+
+                {/* Preparer Signatory (ผู้จัด) */}
+                <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-3">
+                  <h4 className="text-xs font-bold text-[#F54F1B]">ผู้ลงนามฝั่งซ้าย (ผู้จัด)</h4>
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={configForm.preparerSignatoryName ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, preparerSignatoryName: e.target.value })
+                    }
+                    placeholder="ชื่อ-สกุล"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
+                  />
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={configForm.preparerSignatoryPosition ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, preparerSignatoryPosition: e.target.value })
+                    }
+                    placeholder="ตำแหน่งทางวิชาการ/ระดับ"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
+                  />
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={configForm.preparerSignatoryRole ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, preparerSignatoryRole: e.target.value })
+                    }
+                    placeholder="ตำแหน่งบริหาร (ถ้ามี)"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#1E223D]/15 text-xs outline-none"
+                  />
+                </div>
+
+                {/* Center Signatory (ผู้ตรวจ) */}
+                <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-3">
+                  <h4 className="text-xs font-bold text-[#F54F1B]">ผู้ลงนามตรงกลาง (ผู้ตรวจ)</h4>
+                  <input
+                    type="text"
+                    maxLength={150}
                     value={configForm.leftSignatoryName}
                     onChange={(e) => setConfigForm({ ...configForm, leftSignatoryName: e.target.value })}
                     placeholder="ชื่อ-สกุล"
@@ -1959,6 +2461,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                   />
                   <input
                     type="text"
+                    maxLength={150}
                     value={configForm.leftSignatoryPosition}
                     onChange={(e) => setConfigForm({ ...configForm, leftSignatoryPosition: e.target.value })}
                     placeholder="ตำแหน่งทางวิชาการ/ระดับ"
@@ -1966,6 +2469,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                   />
                   <input
                     type="text"
+                    maxLength={200}
                     value={configForm.leftSignatoryRole}
                     onChange={(e) => setConfigForm({ ...configForm, leftSignatoryRole: e.target.value })}
                     placeholder="ตำแหน่งบริหาร"
@@ -1973,11 +2477,12 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                   />
                 </div>
 
-                {/* Right Signatory */}
+                {/* Right Signatory (ผู้อนุมัติ) */}
                 <div className="p-5 rounded-2xl bg-[#F4EFE6] border border-[#1E223D]/10 space-y-3">
-                  <h4 className="text-xs font-bold text-[#F54F1B] uppercase">ผู้ลงนามฝั่งขวา (ผู้อนุมัติ)</h4>
+                  <h4 className="text-xs font-bold text-[#F54F1B]">ผู้ลงนามฝั่งขวา (ผู้อนุมัติ)</h4>
                   <input
                     type="text"
+                    maxLength={150}
                     value={configForm.rightSignatoryName}
                     onChange={(e) => setConfigForm({ ...configForm, rightSignatoryName: e.target.value })}
                     placeholder="ชื่อ-สกุล"
@@ -1985,6 +2490,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                   />
                   <input
                     type="text"
+                    maxLength={150}
                     value={configForm.rightSignatoryPosition}
                     onChange={(e) => setConfigForm({ ...configForm, rightSignatoryPosition: e.target.value })}
                     placeholder="ตำแหน่งทางวิชาการ/ระดับ"
@@ -1992,6 +2498,7 @@ export const AdminRosterModal: React.FC<AdminRosterModalProps> = ({
                   />
                   <input
                     type="text"
+                    maxLength={200}
                     value={configForm.rightSignatoryRole}
                     onChange={(e) => setConfigForm({ ...configForm, rightSignatoryRole: e.target.value })}
                     placeholder="ตำแหน่งบริหาร"

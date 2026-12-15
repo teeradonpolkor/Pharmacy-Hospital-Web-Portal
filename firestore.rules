@@ -128,19 +128,30 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'departmentTitle', 'morningLabel', 'afternoonLabel'])
         && data.keys().hasOnly([
           'id', 'departmentTitle', 'morningLabel', 'afternoonLabel',
+          'note3Label', 'note4Label',
+          'preparerSignatoryName', 'preparerSignatoryPosition', 'preparerSignatoryRole',
           'leftSignatoryName', 'leftSignatoryPosition', 'leftSignatoryRole',
-          'rightSignatoryName', 'rightSignatoryPosition', 'rightSignatoryRole'
+          'rightSignatoryName', 'rightSignatoryPosition', 'rightSignatoryRole',
+          'disbursementOfficeName', 'payerSignatoryName', 'payerSignatoryPosition'
         ])
         && isValidString(data.id, 1, 64)
         && isValidString(data.departmentTitle, 1, 300)
         && isValidString(data.morningLabel, 1, 200)
         && isValidString(data.afternoonLabel, 1, 200)
+        && (!('note3Label' in data) || isValidString(data.note3Label, 0, 400))
+        && (!('note4Label' in data) || isValidString(data.note4Label, 0, 400))
+        && (!('preparerSignatoryName' in data) || isValidString(data.preparerSignatoryName, 0, 150))
+        && (!('preparerSignatoryPosition' in data) || isValidString(data.preparerSignatoryPosition, 0, 150))
+        && (!('preparerSignatoryRole' in data) || isValidString(data.preparerSignatoryRole, 0, 200))
         && (!('leftSignatoryName' in data) || isValidString(data.leftSignatoryName, 0, 150))
         && (!('leftSignatoryPosition' in data) || isValidString(data.leftSignatoryPosition, 0, 150))
         && (!('leftSignatoryRole' in data) || isValidString(data.leftSignatoryRole, 0, 200))
         && (!('rightSignatoryName' in data) || isValidString(data.rightSignatoryName, 0, 150))
         && (!('rightSignatoryPosition' in data) || isValidString(data.rightSignatoryPosition, 0, 150))
-        && (!('rightSignatoryRole' in data) || isValidString(data.rightSignatoryRole, 0, 200));
+        && (!('rightSignatoryRole' in data) || isValidString(data.rightSignatoryRole, 0, 200))
+        && (!('disbursementOfficeName' in data) || isValidString(data.disbursementOfficeName, 0, 250))
+        && (!('payerSignatoryName' in data) || isValidString(data.payerSignatoryName, 0, 150))
+        && (!('payerSignatoryPosition' in data) || isValidString(data.payerSignatoryPosition, 0, 150));
     }
 
     function isValidThaiHoliday(data) {
